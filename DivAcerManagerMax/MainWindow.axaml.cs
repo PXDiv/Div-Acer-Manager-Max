@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using MsBox.Avalonia;
 
 namespace DivAcerManagerMax;
@@ -400,6 +401,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             _settings = await _client.GetAllSettingsAsync() ?? new DAMXSettings();
             ApplySettingsToUI();
+            if (_client.IsFeatureAvailable("boot_animation_sound")) await RunBootLogoAsync("get_boot_logo");
         }
         catch (Exception ex)
         {
@@ -1065,6 +1067,47 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_isConnected && sender is CheckBox checkBox)
             await _client.SetBootAnimationSoundAsync(checkBox.IsChecked ?? false);
+    }
+
+    private async Task RunBootLogoAsync(string command, string path = null)
+    {
+        var status = this.FindControl<TextBlock>("BootLogoStatusText");
+        try
+        {
+            var custom = await _client.BootLogoAsync(command, path);
+            if (status != null)
+                status.Text = custom == "" ? "Current logo: Acer default" : $"Current logo: custom ({custom.ToUpperInvariant()})";
+            if (command != "get_boot_logo")
+                await ShowMessageBox("Boot Logo", "Done. The new logo shows from the next boot.");
+        }
+        catch (Exception ex)
+        {
+            if (command == "get_boot_logo")
+            {
+                if (status != null) status.Text = $"Current logo: unknown ({ex.Message})";
+                return;
+            }
+
+            await ShowMessageBox("Boot Logo", $"The boot logo was not changed: {ex.Message}");
+        }
+    }
+
+    private async void ChooseBootLogoButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_isConnected) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose a boot logo",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("JPEG or GIF image") { Patterns = ["*.jpg", "*.jpeg", "*.gif"] }]
+        });
+        var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        if (path != null) await RunBootLogoAsync("set_boot_logo", path);
+    }
+
+    private async void RestoreBootLogoButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (_isConnected) await RunBootLogoAsync("restore_boot_logo");
     }
 
     private async void UsbChargingComboBox_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)

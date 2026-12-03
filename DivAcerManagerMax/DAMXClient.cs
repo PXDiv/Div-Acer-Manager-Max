@@ -384,6 +384,19 @@ public class DAMXClient : IDisposable
     }
 
     /// <summary>
+    ///     Boot logo: get_boot_logo, set_boot_logo (with "path") or restore_boot_logo.
+    /// </summary>
+    /// <returns>"gif" or "jpg" when a custom logo is set, "" for Acer's default; throws with the daemon's reason</returns>
+    public async Task<string> BootLogoAsync(string command, string path = null)
+    {
+        var parameters = path == null ? null : new Dictionary<string, object> { { "path", path } };
+        var root = (await SendCommandAsync(command, parameters)).RootElement;
+        if (!root.GetProperty("success").GetBoolean())
+            throw new InvalidOperationException(root.TryGetProperty("error", out var error) ? error.GetString() : "Unknown error");
+        return root.GetProperty("data").GetProperty("custom").GetString() ?? "";
+    }
+
+    /// <summary>
     ///     Set LCD override
     /// </summary>
     /// <param name="enabled">Enable or disable LCD override</param>
