@@ -135,6 +135,7 @@ class DAMXManager:
         self.has_four_zone_kb = self._check_four_zone_kb()
         self.enek5130_hid_device = self._find_enek5130_hid_device()
         self.current_modprobe_param = self._detect_current_modprobe_param()
+        self.backlight_path = self._find_backlight_device()
 
         # Available features set
         self.available_features = self._detect_available_features()
@@ -143,6 +144,7 @@ class DAMXManager:
         log.info(f"Base path: {self.base_path}")
         log.info(f"Four-zone keyboard: {'Yes' if self.has_four_zone_kb else 'No'}")
         log.info(f"ENEK5130 HID RGB device: {self.enek5130_hid_device or 'Not found'}")
+        log.info(f"Screen backlight device: {self.backlight_path or 'Not found'}")
         log.info(f"Available features: {', '.join(self.available_features)}")
 
         # Check if paths exist
@@ -522,6 +524,10 @@ class DAMXManager:
         if self.enek5130_hid_device:
             available.add("enek5130_hid_rgb")
 
+        # Built-in display brightness (standard Linux backlight class)
+        if self.backlight_path:
+            available.add("screen_brightness")
+
         return available
 
     def _check_four_zone_kb(self) -> bool:
@@ -542,6 +548,27 @@ class DAMXManager:
                 return path
 
         return None
+
+    def _find_backlight_device(self) -> Optional[str]:
+        """Find the built-in display backlight, preferring firmware > platform > raw like the kernel does"""
+        type_priority = {"firmware": 0, "platform": 1, "raw": 2}
+        candidates = []
+
+        for device in sorted(glob.glob("/sys/class/backlight/*")):
+            if not (os.path.exists(os.path.join(device, "brightness")) and
+                    os.path.exists(os.path.join(device, "max_brightness"))):
+                continue
+            try:
+                with open(os.path.join(device, "type"), 'r') as f:
+                    backlight_type = f.read().strip()
+            except Exception:
+                backlight_type = "raw"
+            candidates.append((type_priority.get(backlight_type, len(type_priority)), device))
+
+        if not candidates:
+            return None
+
+        return min(candidates)[1]
 
     def _read_file(self, path: str) -> str:
         """Read from a VFS file"""
@@ -852,6 +879,49 @@ class DAMXManager:
             "1" if enabled else "0"
         )
 
+    def get_screen_brightness(self) -> Dict:
+        """Get the built-in display brightness as raw values and percentage"""
+        if "screen_brightness" not in self.available_features:
+            return {}
+
+        try:
+            brightness = int(self._read_file(os.path.join(self.backlight_path, "brightness")))
+            max_brightness = int(self._read_file(os.path.join(self.backlight_path, "max_brightness")))
+        except ValueError:
+            return {}
+
+        if max_brightness <= 0:
+            return {}
+
+        return {
+            "percent": round(brightness * 100 / max_brightness),
+            "brightness": brightness,
+            "max_brightness": max_brightness
+        }
+
+    def set_screen_brightness(self, percent: int) -> Optional[int]:
+        """Set the built-in display brightness in percent (5-100), returns the applied percentage"""
+        if "screen_brightness" not in self.available_features:
+            return None
+
+        if isinstance(percent, bool) or not isinstance(percent, int):
+            log.error(f"Invalid screen brightness. Must be an integer: {percent}")
+            return None
+
+        # Never go below 5% so the screen cannot be turned fully dark from DAMX
+        percent = max(5, min(100, percent))
+
+        try:
+            max_brightness = int(self._read_file(os.path.join(self.backlight_path, "max_brightness")))
+        except ValueError:
+            return None
+
+        value = max(1, round(max_brightness * percent / 100))
+        if not self._write_file(os.path.join(self.backlight_path, "brightness"), str(value)):
+            return None
+
+        return percent
+
     def get_usb_charging(self) -> str:
         """Get USB charging status"""
         if "usb_charging" not in self.available_features:
@@ -1073,6 +1143,9 @@ class DAMXManager:
 
         if "lcd_override" in self.available_features:
             settings["lcd_override"] = self.get_lcd_override()
+
+        if "screen_brightness" in self.available_features:
+            settings["screen_brightness"] = self.get_screen_brightness().get("percent", 0)
 
         if "usb_charging" in self.available_features:
             settings["usb_charging"] = self.get_usb_charging()
@@ -1357,6 +1430,36 @@ class DaemonServer:
                     "success": success,
                     "data": {"enabled": enabled} if success else None,
                     "error": "Failed to set LCD override" if not success else None
+                }
+
+            elif command == "get_screen_brightness":
+                # Check if feature is available
+                if "screen_brightness" not in self.manager.available_features:
+                    return {
+                        "success": False,
+                        "error": "Screen brightness is not supported on this device"
+                    }
+
+                brightness = self.manager.get_screen_brightness()
+                return {
+                    "success": bool(brightness),
+                    "data": brightness if brightness else None,
+                    "error": "Failed to read screen brightness" if not brightness else None
+                }
+
+            elif command == "set_screen_brightness":
+                # Check if feature is available
+                if "screen_brightness" not in self.manager.available_features:
+                    return {
+                        "success": False,
+                        "error": "Screen brightness is not supported on this device"
+                    }
+
+                percent = self.manager.set_screen_brightness(params.get("percent"))
+                return {
+                    "success": percent is not None,
+                    "data": {"percent": percent} if percent is not None else None,
+                    "error": "Failed to set screen brightness" if percent is None else None
                 }
 
             elif command == "set_usb_charging":

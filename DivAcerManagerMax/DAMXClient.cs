@@ -406,6 +406,44 @@ public class DAMXClient : IDisposable
     }
 
     /// <summary>
+    ///     Get the built-in display brightness
+    /// </summary>
+    /// <returns>Brightness in percent, or null if it could not be read</returns>
+    public async Task<int?> GetScreenBrightnessAsync()
+    {
+        if (!IsFeatureAvailable("screen_brightness"))
+            return null;
+
+        var response = await SendCommandAsync("get_screen_brightness");
+        if (!response.RootElement.GetProperty("success").GetBoolean())
+            return null;
+
+        return response.RootElement.GetProperty("data").GetProperty("percent").GetInt32();
+    }
+
+    /// <summary>
+    ///     Set the built-in display brightness
+    /// </summary>
+    /// <param name="percent">Brightness in percent (5-100)</param>
+    /// <returns>True if successful</returns>
+    public async Task<bool> SetScreenBrightnessAsync(int percent)
+    {
+        if (!IsFeatureAvailable("screen_brightness"))
+        {
+            Console.WriteLine("Screen brightness control is not available on this device");
+            return false;
+        }
+
+        var parameters = new Dictionary<string, object>
+        {
+            { "percent", percent }
+        };
+
+        var response = await SendCommandAsync("set_screen_brightness", parameters);
+        return response.RootElement.GetProperty("success").GetBoolean();
+    }
+
+    /// <summary>
     ///     Set USB charging level
     /// </summary>
     /// <param name="level">USB charging level (0, 10, 20, or 30)</param>
@@ -587,6 +625,8 @@ public class DAMXSettings
     [JsonPropertyName("fan_speed")] public FanSpeedSettings FanSpeed { get; set; } = new();
 
     [JsonPropertyName("lcd_override")] public string LcdOverride { get; set; } = "0";
+
+    [JsonPropertyName("screen_brightness")] public int ScreenBrightness { get; set; }
 
     [JsonPropertyName("usb_charging")] public string UsbCharging { get; set; } = "0";
 

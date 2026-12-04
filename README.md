@@ -38,6 +38,9 @@
 * 🔊 **Boot Animation and Sound Toggle**
   Enable/disable Acer's startup animations and sounds
 
+* 🔆 **Screen Brightness**
+  Adjust the built-in display brightness from DAMX (never below 5%, so the screen stays visible)
+
 * 💻 **Live System Info Display**
   Shows real-time performance profile, fan settings, calibration state, and more
 

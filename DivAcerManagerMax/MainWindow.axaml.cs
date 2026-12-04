@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MsBox.Avalonia;
 
 namespace DivAcerManagerMax;
@@ -69,6 +70,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private TextBlock _guiVersionTextBlock;
     private bool _isCalibrating;
     private bool _isConnected;
+    private bool _isUpdatingScreenBrightness;
+    private DateTime _lastScreenBrightnessChange;
+    private int _pendingScreenBrightness;
     private bool _isManualFanControl;
     private bool _isSettingFanSpeed;
     private int _keyboardBrightness = 100;
@@ -97,6 +101,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private Button _startCalibrationButton;
     private Button _stopCalibrationButton;
     private TextBlock _supportedFeaturesTextBlock;
+    private DispatcherTimer? _screenBrightnessApplyTimer;
+    private Slider? _screenBrightnessSlider;
+    private DispatcherTimer? _screenBrightnessSyncTimer;
+    private TextBlock? _screenBrightnessText;
+    private TabItem? _systemSettingsTab;
     private TextBlock _thermalProfileInfoText;
     private RadioButton _turboProfileButton;
     private ComboBox _usbChargingComboBox;
@@ -191,6 +200,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // System settings controls
         _backlightTimeoutCheckBox = nameScope.Find<CheckBox>("BacklightTimeoutCheckBox");
         _lcdOverrideCheckBox = nameScope.Find<CheckBox>("LcdOverrideCheckBox");
+        _screenBrightnessSlider = nameScope.Find<Slider>("ScreenBrightnessSlider");
+        _screenBrightnessText = nameScope.Find<TextBlock>("ScreenBrightnessText");
+        _systemSettingsTab = nameScope.Find<TabItem>("SystemSettingsPanel");
         _bootAnimAndSoundCheckBox = nameScope.Find<CheckBox>("BootAnimAndSoundCheckBox");
 
         // Info Texts
@@ -257,6 +269,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // System settings handlers
         if (_backlightTimeoutCheckBox != null) _backlightTimeoutCheckBox.Click += BacklightTimeoutCheckBox_Click;
         if (_lcdOverrideCheckBox != null) _lcdOverrideCheckBox.Click += LcdOverrideCheckBox_Click;
+
+        // Screen brightness: send at most every 100 ms while dragging, and follow changes made
+        // outside DAMX (Fn keys, desktop menu) every 2 s while the System Settings tab is open
+        if (_screenBrightnessSlider != null)
+        {
+            _screenBrightnessSlider.PropertyChanged += ScreenBrightnessSlider_ValueChanged;
+            _screenBrightnessApplyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _screenBrightnessApplyTimer.Tick += ScreenBrightnessApplyTimer_Tick;
+            _screenBrightnessSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _screenBrightnessSyncTimer.Tick += ScreenBrightnessSyncTimer_Tick;
+            _screenBrightnessSyncTimer.Start();
+            Closed += (_, _) => _screenBrightnessSyncTimer.Stop();
+        }
         if (_bootAnimAndSoundCheckBox != null) _bootAnimAndSoundCheckBox.Click += BootSoundCheckBox_Click;
     }
 
@@ -329,6 +354,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             var backlightControls = nameScope.Find<Border>("BacklightTimeoutControls");
             var lcdControls = nameScope.Find<Border>("LcdOverrideControls");
+            var screenBrightnessControls = nameScope.Find<Border>("ScreenBrightnessControls");
             var bootSoundControls = nameScope.Find<Border>("BootSoundControls");
 
             if (backlightControls != null)
@@ -336,6 +362,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             if (lcdControls != null)
                 lcdControls.IsVisible = _client.IsFeatureAvailable("lcd_override") || AppState.DevMode;
+
+            if (screenBrightnessControls != null)
+                screenBrightnessControls.IsVisible =
+                    _client.IsFeatureAvailable("screen_brightness") || AppState.DevMode;
 
             if (bootSoundControls != null)
                 bootSoundControls.IsVisible = _client.IsFeatureAvailable("boot_animation_sound") || AppState.DevMode;
@@ -483,6 +513,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         SetCheckBox(_bootAnimAndSoundCheckBox, IsEnabledSetting(_settings.BootAnimationSound));
         SetCheckBox(_lcdOverrideCheckBox, IsEnabledSetting(_settings.LcdOverride));
+
+        if (_client.IsFeatureAvailable("screen_brightness"))
+            SetScreenBrightnessSlider(_settings.ScreenBrightness);
 
         if (_usbChargingComboBox != null)
             _usbChargingComboBox.SelectedIndex = GetUsbChargingIndex(_settings.UsbCharging);
@@ -1059,6 +1092,71 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_isConnected && sender is CheckBox checkBox)
             await _client.SetLcdOverrideAsync(checkBox.IsChecked ?? false);
+    }
+
+    private void ScreenBrightnessSlider_ValueChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != Slider.ValueProperty)
+            return;
+
+        _pendingScreenBrightness = Convert.ToInt32(e.NewValue);
+        SetText(_screenBrightnessText, $"{_pendingScreenBrightness}%");
+
+        if (_isUpdatingScreenBrightness || !_isConnected)
+            return;
+
+        _lastScreenBrightnessChange = DateTime.UtcNow;
+        if (_screenBrightnessApplyTimer?.IsEnabled == false)
+            _screenBrightnessApplyTimer.Start();
+    }
+
+    private async void ScreenBrightnessApplyTimer_Tick(object? sender, EventArgs e)
+    {
+        _screenBrightnessApplyTimer?.Stop();
+
+        try
+        {
+            await _client.SetScreenBrightnessAsync(_pendingScreenBrightness);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to set screen brightness: {ex.Message}");
+        }
+    }
+
+    private async void ScreenBrightnessSyncTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isConnected || _systemSettingsTab?.IsSelected != true ||
+            !_client.IsFeatureAvailable("screen_brightness"))
+            return;
+
+        // Do not fight the user while they are moving the slider
+        if (_screenBrightnessApplyTimer?.IsEnabled == true ||
+            DateTime.UtcNow - _lastScreenBrightnessChange < TimeSpan.FromSeconds(1))
+            return;
+
+        try
+        {
+            var percent = await _client.GetScreenBrightnessAsync();
+            if (percent.HasValue)
+                SetScreenBrightnessSlider(percent.Value);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to read screen brightness: {ex.Message}");
+        }
+    }
+
+    private void SetScreenBrightnessSlider(int percent)
+    {
+        if (_screenBrightnessSlider == null)
+            return;
+
+        _isUpdatingScreenBrightness = true;
+        _screenBrightnessSlider.Value = Math.Clamp(percent, 5, 100);
+        _isUpdatingScreenBrightness = false;
+
+        SetText(_screenBrightnessText, $"{percent}%");
     }
 
     private async void BootSoundCheckBox_Click(object sender, RoutedEventArgs e)
