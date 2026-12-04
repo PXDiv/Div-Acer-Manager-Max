@@ -100,6 +100,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private TextBlock _thermalProfileInfoText;
     private RadioButton _turboProfileButton;
     private ComboBox _usbChargingComboBox;
+    private CheckBox? _winKeyLockCheckBox;
     private ColorPicker _zone1ColorPicker;
     private ColorPicker _zone2ColorPicker;
     private ColorPicker _zone3ColorPicker;
@@ -191,6 +192,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // System settings controls
         _backlightTimeoutCheckBox = nameScope.Find<CheckBox>("BacklightTimeoutCheckBox");
         _lcdOverrideCheckBox = nameScope.Find<CheckBox>("LcdOverrideCheckBox");
+        _winKeyLockCheckBox = nameScope.Find<CheckBox>("WinKeyLockCheckBox");
         _bootAnimAndSoundCheckBox = nameScope.Find<CheckBox>("BootAnimAndSoundCheckBox");
 
         // Info Texts
@@ -257,6 +259,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // System settings handlers
         if (_backlightTimeoutCheckBox != null) _backlightTimeoutCheckBox.Click += BacklightTimeoutCheckBox_Click;
         if (_lcdOverrideCheckBox != null) _lcdOverrideCheckBox.Click += LcdOverrideCheckBox_Click;
+        if (_winKeyLockCheckBox != null) _winKeyLockCheckBox.Click += WinKeyLockCheckBox_Click;
         if (_bootAnimAndSoundCheckBox != null) _bootAnimAndSoundCheckBox.Click += BootSoundCheckBox_Click;
     }
 
@@ -325,10 +328,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (systemSettingsTab != null)
         {
             var hasSystemSettings = _client.IsFeatureAvailable("lcd_override") ||
+                                    _client.IsFeatureAvailable("win_key_lock") ||
                                     _client.IsFeatureAvailable("boot_animation_sound");
 
             var backlightControls = nameScope.Find<Border>("BacklightTimeoutControls");
             var lcdControls = nameScope.Find<Border>("LcdOverrideControls");
+            var winKeyLockControls = nameScope.Find<Border>("WinKeyLockControls");
             var bootSoundControls = nameScope.Find<Border>("BootSoundControls");
 
             if (backlightControls != null)
@@ -336,6 +341,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             if (lcdControls != null)
                 lcdControls.IsVisible = _client.IsFeatureAvailable("lcd_override") || AppState.DevMode;
+
+            if (winKeyLockControls != null)
+                winKeyLockControls.IsVisible = _client.IsFeatureAvailable("win_key_lock") || AppState.DevMode;
 
             if (bootSoundControls != null)
                 bootSoundControls.IsVisible = _client.IsFeatureAvailable("boot_animation_sound") || AppState.DevMode;
@@ -483,6 +491,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         SetCheckBox(_bootAnimAndSoundCheckBox, IsEnabledSetting(_settings.BootAnimationSound));
         SetCheckBox(_lcdOverrideCheckBox, IsEnabledSetting(_settings.LcdOverride));
+        SetCheckBox(_winKeyLockCheckBox, IsEnabledSetting(_settings.WinKeyLock));
 
         if (_usbChargingComboBox != null)
             _usbChargingComboBox.SelectedIndex = GetUsbChargingIndex(_settings.UsbCharging);
@@ -1059,6 +1068,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_isConnected && sender is CheckBox checkBox)
             await _client.SetLcdOverrideAsync(checkBox.IsChecked ?? false);
+    }
+
+    private async void WinKeyLockCheckBox_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_isConnected && sender is CheckBox checkBox)
+        {
+            var locked = checkBox.IsChecked ?? false;
+            if (!await _client.SetWinKeyLockAsync(locked))
+                checkBox.IsChecked = !locked; // keep showing the real state
+        }
     }
 
     private async void BootSoundCheckBox_Click(object sender, RoutedEventArgs e)

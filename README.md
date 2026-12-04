@@ -38,6 +38,10 @@
 * 🔊 **Boot Animation and Sound Toggle**
   Enable/disable Acer's startup animations and sounds
 
+* 🪟 **Windows Key Lock**
+  Lock the Windows (Super) key while gaming, like NitroSense does
+  (requires a driver that exposes `win_key_lock`)
+
 * 💻 **Live System Info Display**
   Shows real-time performance profile, fan settings, calibration state, and more
 

@@ -406,6 +406,28 @@ public class DAMXClient : IDisposable
     }
 
     /// <summary>
+    ///     Set Windows key lock
+    /// </summary>
+    /// <param name="enabled">Lock or unlock the Windows key</param>
+    /// <returns>True if successful</returns>
+    public async Task<bool> SetWinKeyLockAsync(bool enabled)
+    {
+        if (!IsFeatureAvailable("win_key_lock"))
+        {
+            Console.WriteLine("Windows key lock feature is not available on this device");
+            return false;
+        }
+
+        var parameters = new Dictionary<string, object>
+        {
+            { "enabled", enabled }
+        };
+
+        var response = await SendCommandAsync("set_win_key_lock", parameters);
+        return response.RootElement.GetProperty("success").GetBoolean();
+    }
+
+    /// <summary>
     ///     Set USB charging level
     /// </summary>
     /// <param name="level">USB charging level (0, 10, 20, or 30)</param>
@@ -587,6 +609,8 @@ public class DAMXSettings
     [JsonPropertyName("fan_speed")] public FanSpeedSettings FanSpeed { get; set; } = new();
 
     [JsonPropertyName("lcd_override")] public string LcdOverride { get; set; } = "0";
+
+    [JsonPropertyName("win_key_lock")] public string WinKeyLock { get; set; } = "0";
 
     [JsonPropertyName("usb_charging")] public string UsbCharging { get; set; } = "0";
 
