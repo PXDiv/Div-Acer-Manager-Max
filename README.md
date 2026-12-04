@@ -28,6 +28,7 @@
 * 🌡 **Fan Control**
   Manual and Auto fan speed modes
   Manual disabled automatically when in Quiet profile
+  Custom temperature-based fan curves (CPU/GPU), applied by the daemon even with the GUI closed
 
 * 💡 **LCD Override Setting**
   Direct control over LCD power behavior
