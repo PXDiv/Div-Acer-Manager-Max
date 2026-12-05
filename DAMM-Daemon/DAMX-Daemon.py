@@ -494,6 +494,7 @@ class DAMXManager:
                 ("fan_speed", "fan_speed"),
                 ("lcd_override", "lcd_override"),
                 ("usb_charging", "usb_charging"),
+                ("win_key_lock", "win_key_lock"),
             ]
 
             for feature_name, file_name in feature_files:
@@ -852,6 +853,23 @@ class DAMXManager:
             "1" if enabled else "0"
         )
 
+    def get_win_key_lock(self) -> str:
+        """Get Windows key lock status"""
+        if "win_key_lock" not in self.available_features:
+            return ""
+
+        return self._read_file(os.path.join(self.base_path, "win_key_lock"))
+
+    def set_win_key_lock(self, enabled: bool) -> bool:
+        """Lock or unlock the Windows key"""
+        if "win_key_lock" not in self.available_features:
+            return False
+
+        return self._write_file(
+            os.path.join(self.base_path, "win_key_lock"),
+            "1" if enabled else "0"
+        )
+
     def get_usb_charging(self) -> str:
         """Get USB charging status"""
         if "usb_charging" not in self.available_features:
@@ -1073,6 +1091,9 @@ class DAMXManager:
 
         if "lcd_override" in self.available_features:
             settings["lcd_override"] = self.get_lcd_override()
+
+        if "win_key_lock" in self.available_features:
+            settings["win_key_lock"] = self.get_win_key_lock()
 
         if "usb_charging" in self.available_features:
             settings["usb_charging"] = self.get_usb_charging()
@@ -1359,6 +1380,25 @@ class DaemonServer:
                     "error": "Failed to set LCD override" if not success else None
                 }
 
+            elif command == "set_win_key_lock":
+                # Check if feature is available
+                if "win_key_lock" not in self.manager.available_features:
+                    return {
+                        "success": False,
+                        "error": "Windows key lock is not supported on this device"
+                    }
+
+                enabled = params.get("enabled", False)
+                success = self.manager.set_win_key_lock(enabled)
+                if success:
+                    # Remember the choice so it can be reapplied on the next start
+                    save_config_value("WinKeyLock", "Enabled", "1" if enabled else "0")
+                return {
+                    "success": success,
+                    "data": {"enabled": enabled} if success else None,
+                    "error": "Failed to set Windows key lock" if not success else None
+                }
+
             elif command == "set_usb_charging":
                 # Check if feature is available
                 if "usb_charging" not in self.manager.available_features:
@@ -1619,6 +1659,24 @@ class DaemonServer:
             }
 
 
+def save_config_value(section: str, key: str, value: str) -> bool:
+    """Store a single value in the daemon config file, keeping the other sections"""
+    try:
+        config = configparser.ConfigParser()
+        config.read(CONFIG_PATH)
+        if section not in config:
+            config[section] = {}
+        config[section][key] = value
+
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        with open(CONFIG_PATH, 'w') as f:
+            config.write(f)
+        return True
+    except Exception as e:
+        log.error(f"Failed to save {section}/{key} to {CONFIG_PATH}: {e}")
+        return False
+
+
 class DAMXDaemon:
     """Main daemon class that manages the lifecycle"""
 
@@ -1672,6 +1730,13 @@ class DAMXDaemon:
             # Initialize DAMXManager
             self.manager = DAMXManager()
             log.info(f"Driver Version: {self.manager.get_driver_version()}")
+
+            # Reapply the Windows key lock, but only if the user has set it from DAMX before
+            if ("win_key_lock" in self.manager.available_features and
+                    self.config.has_option("WinKeyLock", "Enabled")):
+                win_key_lock = self.config.get("WinKeyLock", "Enabled").strip() == "1"
+                if self.manager.set_win_key_lock(win_key_lock):
+                    log.info(f"Reapplied Windows key lock: {'locked' if win_key_lock else 'unlocked'}")
 
             # Initialize keyboard monitor early
             # self.keyboard_monitor = KeyboardMonitor(

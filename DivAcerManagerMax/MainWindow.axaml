@@ -578,6 +578,18 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Windows Key Lock -->
+                            <Border Classes="Card" x:Name="WinKeyLockControls">
+                                <StackPanel>
+                                    <TextBlock Text="Windows Key Lock" Classes="SubHeader" />
+                                    <TextBlock Text="Disable the Windows (Super) key to avoid leaving games by accident"
+                                               Opacity="0.7" TextWrapping="Wrap" Margin="0 0 0 10" />
+
+                                    <CheckBox x:Name="WinKeyLockCheckBox" Content="Lock Windows key"
+                                              IsChecked="False" Margin="0 10" />
+                                </StackPanel>
+                            </Border>
+
                             <!-- Boot Sound and Animation -->
                             <Border Classes="Card" x:Name="BootSoundControls">
                                 <StackPanel>
