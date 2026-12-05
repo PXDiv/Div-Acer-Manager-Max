@@ -564,6 +564,25 @@
                         <StackPanel Margin="10,0,20,0">
                             <TextBlock Text="System Settings" Classes="SectionHeader" />
 
+                            <!-- Screen Brightness -->
+                            <Border Classes="Card" x:Name="ScreenBrightnessControls">
+                                <StackPanel>
+                                    <TextBlock Text="Screen Brightness" Classes="SubHeader" />
+                                    <TextBlock Text="Adjust the built-in display brightness" Opacity="0.7"
+                                               Margin="0 0 0 10" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="0 10">
+                                        <TextBlock Grid.Column="0" Text="Brightness:" VerticalAlignment="Center"
+                                                   Margin="0 0 10 0" />
+                                        <Slider x:Name="ScreenBrightnessSlider" Grid.Column="1" Minimum="5"
+                                                Maximum="100" Value="100" TickFrequency="1"
+                                                IsSnapToTickEnabled="True" Margin="0 0 10 0" />
+                                        <TextBlock x:Name="ScreenBrightnessText" Grid.Column="2" Text="100%"
+                                                   Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
                             <!-- LCD Override -->
                             <Border Classes="Card" x:Name="LcdOverrideControls">
                                 <StackPanel>
