@@ -296,6 +296,50 @@ public class DAMXClient : IDisposable
     }
 
     /// <summary>
+    ///     Get the saved fan curves and the live curve status
+    /// </summary>
+    /// <returns>Fan curve settings, or null if unavailable</returns>
+    public async Task<FanCurveSettings?> GetFanCurveAsync()
+    {
+        if (!IsFeatureAvailable("fan_curve"))
+            return null;
+
+        var response = await SendCommandAsync("get_fan_curve");
+        if (!response.RootElement.GetProperty("success").GetBoolean())
+            return null;
+
+        return JsonSerializer.Deserialize<FanCurveSettings>(response.RootElement.GetProperty("data").GetRawText());
+    }
+
+    /// <summary>
+    ///     Save the fan curves and enable or disable them
+    /// </summary>
+    /// <param name="cpu">CPU curve as [temperature, percent] points</param>
+    /// <param name="gpu">GPU curve as [temperature, percent] points</param>
+    /// <param name="enabled">Follow the curves (true) or go back to Auto (false)</param>
+    /// <returns>Success flag and the daemon's error message, if any</returns>
+    public async Task<(bool ok, string? error)> SetFanCurveAsync(List<int[]> cpu, List<int[]> gpu, bool enabled)
+    {
+        if (!IsFeatureAvailable("fan_curve"))
+            return (false, "Fan curve is not available on this device");
+
+        var parameters = new Dictionary<string, object>
+        {
+            { "cpu", cpu },
+            { "gpu", gpu },
+            { "enabled", enabled }
+        };
+
+        var response = await SendCommandAsync("set_fan_curve", parameters);
+        var ok = response.RootElement.GetProperty("success").GetBoolean();
+        string? error = null;
+        if (!ok && response.RootElement.TryGetProperty("error", out var errorElement))
+            error = errorElement.GetString();
+
+        return (ok, error);
+    }
+
+    /// <summary>
     ///     Set backlight timeout
     /// </summary>
     /// <param name="enabled">Enable or disable timeout</param>
@@ -586,6 +630,8 @@ public class DAMXSettings
 
     [JsonPropertyName("fan_speed")] public FanSpeedSettings FanSpeed { get; set; } = new();
 
+    [JsonPropertyName("fan_curve")] public FanCurveState FanCurve { get; set; } = new();
+
     [JsonPropertyName("lcd_override")] public string LcdOverride { get; set; } = "0";
 
     [JsonPropertyName("usb_charging")] public string UsbCharging { get; set; } = "0";
@@ -612,4 +658,47 @@ public class FanSpeedSettings
     [JsonPropertyName("cpu")] public string Cpu { get; set; } = "0";
 
     [JsonPropertyName("gpu")] public string Gpu { get; set; } = "0";
+}
+
+public class FanCurveState
+{
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+}
+
+public class FanCurveSettings
+{
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+
+    [JsonPropertyName("cpu")] public List<int[]> Cpu { get; set; } = new();
+
+    [JsonPropertyName("gpu")] public List<int[]> Gpu { get; set; } = new();
+
+    [JsonPropertyName("defaults")] public FanCurveDefaults Defaults { get; set; } = new();
+
+    [JsonPropertyName("status")] public FanCurveStatus Status { get; set; } = new();
+}
+
+public class FanCurveDefaults
+{
+    [JsonPropertyName("cpu")] public List<int[]> Cpu { get; set; } = new();
+
+    [JsonPropertyName("gpu")] public List<int[]> Gpu { get; set; } = new();
+}
+
+public class FanCurveStatus
+{
+    [JsonPropertyName("paused")] public string? Paused { get; set; }
+
+    [JsonPropertyName("cpu")] public FanCurveFanStatus Cpu { get; set; } = new();
+
+    [JsonPropertyName("gpu")] public FanCurveFanStatus Gpu { get; set; } = new();
+}
+
+public class FanCurveFanStatus
+{
+    [JsonPropertyName("temp")] public double? Temp { get; set; }
+
+    [JsonPropertyName("source")] public string Source { get; set; } = "none";
+
+    [JsonPropertyName("applied")] public int Applied { get; set; }
 }
