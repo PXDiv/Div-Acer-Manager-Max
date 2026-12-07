@@ -22,6 +22,7 @@ import traceback
 from pathlib import Path
 from enum import Enum
 from PowerSourceDetection import PowerSourceDetector 
+from FanCurveController import FanCurveController, find_cpu_temp_path
 from typing import Dict, List, Tuple, Set, Optional
 # from KeyboardMonitor import KeyboardMonitor
 
@@ -135,6 +136,7 @@ class DAMXManager:
         self.has_four_zone_kb = self._check_four_zone_kb()
         self.enek5130_hid_device = self._find_enek5130_hid_device()
         self.current_modprobe_param = self._detect_current_modprobe_param()
+        self.fan_curve = None
 
         # Available features set
         self.available_features = self._detect_available_features()
@@ -521,6 +523,10 @@ class DAMXManager:
         # supplement for devices where those sysfs writes are ineffective.
         if self.enek5130_hid_device:
             available.add("enek5130_hid_rgb")
+
+        # Temperature based fan curves need fan control and a CPU temperature sensor
+        if "fan_speed" in available and find_cpu_temp_path():
+            available.add("fan_curve")
 
         return available
 
@@ -1071,6 +1077,9 @@ class DAMXManager:
                 "gpu": gpu_fan
             }
 
+        if self.fan_curve:
+            settings["fan_curve"] = {"enabled": self.fan_curve.enabled}
+
         if "lcd_override" in self.available_features:
             settings["lcd_override"] = self.get_lcd_override()
 
@@ -1336,11 +1345,50 @@ class DaemonServer:
 
                 cpu = params.get("cpu", 0)
                 gpu = params.get("gpu", 0)
-                success = self.manager.set_fan_speed(cpu, gpu)
+                # Any explicit fan speed (Auto, Max, Manual, Quiet) takes over from the fan curve
+                if self.manager.fan_curve:
+                    success = self.manager.fan_curve.set_fixed_speed(cpu, gpu)
+                else:
+                    success = self.manager.set_fan_speed(cpu, gpu)
                 return {
                     "success": success,
                     "data": {"cpu": cpu, "gpu": gpu} if success else None,
                     "error": "Failed to set fan speed" if not success else None
+                }
+
+            elif command == "get_fan_curve":
+                # Check if feature is available
+                if not self.manager.fan_curve:
+                    return {
+                        "success": False,
+                        "error": "Fan curve is not supported on this device"
+                    }
+
+                return {
+                    "success": True,
+                    "data": self.manager.fan_curve.get_state()
+                }
+
+            elif command == "set_fan_curve":
+                # Check if feature is available
+                if not self.manager.fan_curve:
+                    return {
+                        "success": False,
+                        "error": "Fan curve is not supported on this device"
+                    }
+
+                enabled = params.get("enabled")
+                if not isinstance(enabled, bool):
+                    return {
+                        "success": False,
+                        "error": "Missing or invalid 'enabled' parameter"
+                    }
+
+                success, error = self.manager.fan_curve.set_curve(params.get("cpu"), params.get("gpu"), enabled)
+                return {
+                    "success": success,
+                    "data": {"enabled": enabled} if success else None,
+                    "error": error
                 }
 
             elif command == "set_lcd_override":
@@ -1688,6 +1736,11 @@ class DAMXDaemon:
             # Initialize power monitor (started in run())
             self.power_monitor = PowerSourceDetector(self.manager)
 
+            # Initialize fan curve controller (started in run())
+            if "fan_curve" in self.manager.available_features:
+                self.manager.fan_curve = FanCurveController(self.manager, CONFIG_PATH)
+                self.manager.fan_curve.load()
+
             # Log detected features
             features_str = ", ".join(sorted(self.manager.available_features))
             log.info(f"Detected features: {features_str}")
@@ -1722,6 +1775,8 @@ class DAMXDaemon:
             self.running = True
             self.server = DaemonServer(self.manager)
             self.power_monitor.start_monitoring()
+            if self.manager.fan_curve:
+                self.manager.fan_curve.start()
             self.server.start()
             # Start keyboard monitoring
             
@@ -1734,6 +1789,10 @@ class DAMXDaemon:
     def cleanup(self):
         """Clean up resources"""
         log.info("Cleaning up resources...")
+
+        # Give the fans back to the firmware before stopping
+        if self.manager and self.manager.fan_curve:
+            self.manager.fan_curve.shutdown()
     
         # Stop server and clean up socket
         if self.server:

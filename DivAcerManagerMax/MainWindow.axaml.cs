@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia;
@@ -10,7 +12,15 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Threading;
+using LiveChartsCore;
+using LiveChartsCore.Defaults;
+using LiveChartsCore.SkiaSharpView;
+using LiveChartsCore.SkiaSharpView.Avalonia;
+using LiveChartsCore.SkiaSharpView.Painting;
+using LiveChartsCore.SkiaSharpView.Painting.Effects;
 using MsBox.Avalonia;
+using SkiaSharp;
 
 namespace DivAcerManagerMax;
 
@@ -45,6 +55,33 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private Button? _applyBackLogoButton;
     private Button _applyKeyboardColorsButton;
     private RadioButton _autoFanSpeedRadioButton;
+    private static readonly SKColor CpuCurveColor = new(64, 161, 241);
+    private static readonly SKColor GpuCurveColor = new(118, 214, 102);
+    private readonly ObservableCollection<ObservablePoint> _cpuCurveValues = new();
+    private readonly ObservableCollection<ObservablePoint> _cpuEdgeValues = new();
+    private readonly ObservableCollection<ObservablePoint> _gpuEdgeValues = new();
+    private readonly ObservableCollection<ObservablePoint> _cpuMarkerValues = new();
+    private readonly ObservableCollection<ObservablePoint> _gpuCurveValues = new();
+    private readonly ObservableCollection<ObservablePoint> _gpuMarkerValues = new();
+    private readonly ObservableCollection<FanCurvePointItem> _cpuCurvePoints = new();
+    private readonly LineSeries<ObservablePoint> _cpuCurveSeries;
+    private readonly LineSeries<ObservablePoint> _cpuEdgeSeries;
+    private readonly LineSeries<ObservablePoint> _gpuEdgeSeries;
+    private readonly ScatterSeries<ObservablePoint> _cpuMarkerSeries;
+    private readonly LineSeries<ObservablePoint> _gpuCurveSeries;
+    private readonly ScatterSeries<ObservablePoint> _gpuMarkerSeries;
+    private RadioButton? _cpuCurveRadioButton;
+    private RadioButton? _curveFanSpeedRadioButton;
+    private CartesianChart? _fanCurveChart;
+    private FanCurveDefaults _fanCurveDefaults = new();
+    private bool _fanCurveLoaded;
+    private TextBlock? _fanCurveStatusText;
+    private DispatcherTimer? _fanCurveStatusTimer;
+    private FanCurveStatus _fanCurveStatus = new();
+    private Axis? _fanCurveXAxis;
+    private ItemsControl? _fanCurvePointsList;
+    private readonly ObservableCollection<FanCurvePointItem> _gpuCurvePoints = new();
+    private TabItem? _powerPerformanceTab;
     private CheckBox _backlightTimeoutCheckBox;
     private int _backLogoBrightness = 100;
     private Slider? _backLogoBrightnessSlider;
@@ -110,6 +147,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         InitializeComponent();
         DataContext = this;
         _client = new DAMXClient();
+        _cpuCurveSeries = new LineSeries<ObservablePoint> { Name = "CPU fan", Values = _cpuCurveValues, LineSmoothness = 0 };
+        _gpuCurveSeries = new LineSeries<ObservablePoint> { Name = "GPU fan", Values = _gpuCurveValues, LineSmoothness = 0 };
+        _cpuEdgeSeries = new LineSeries<ObservablePoint> { Values = _cpuEdgeValues, LineSmoothness = 0, GeometrySize = 0 };
+        _gpuEdgeSeries = new LineSeries<ObservablePoint> { Values = _gpuEdgeValues, LineSmoothness = 0, GeometrySize = 0 };
+        _cpuMarkerSeries = new ScatterSeries<ObservablePoint>
+            { Name = "CPU now", Values = _cpuMarkerValues, GeometrySize = 14, Stroke = new SolidColorPaint(SKColors.White) { StrokeThickness = 2 } };
+        _gpuMarkerSeries = new ScatterSeries<ObservablePoint>
+            { Name = "GPU now", Values = _gpuMarkerValues, GeometrySize = 14, Stroke = new SolidColorPaint(SKColors.White) { StrokeThickness = 2 } };
         Loaded += MainWindow_Loaded;
     }
 
@@ -152,6 +197,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _gpuFanTextBlock = nameScope.Find<TextBlock>("GpuFanTextBlock");
         _setManualSpeedButton = nameScope.Find<Button>("SetManualSpeedButton");
         _autoFanSpeedRadioButton = nameScope.Find<RadioButton>("AutoFanSpeedRadioButton");
+        _curveFanSpeedRadioButton = nameScope.Find<RadioButton>("CurveFanSpeedRadioButton");
+        _cpuCurveRadioButton = nameScope.Find<RadioButton>("CpuCurveRadioButton");
+        _fanCurvePointsList = nameScope.Find<ItemsControl>("FanCurvePointsList");
+        _fanCurveChart = nameScope.Find<CartesianChart>("FanCurveChart");
+        _fanCurveStatusText = nameScope.Find<TextBlock>("FanCurveStatusText");
+        _powerPerformanceTab = nameScope.Find<TabItem>("PowerPerformancePanel");
 
         // Battery calibration controls
         _startCalibrationButton = nameScope.Find<Button>("StartCalibrationButton");
@@ -233,6 +284,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_cpuFanSlider != null) _cpuFanSlider.PropertyChanged += CpuFanSlider_ValueChanged;
         if (_gpuFanSlider != null) _gpuFanSlider.PropertyChanged += GpuFanSlider_ValueChanged;
         if (_autoFanSpeedRadioButton != null) _autoFanSpeedRadioButton.Click += AutoFanSpeedRadioButtonClick;
+        if (_curveFanSpeedRadioButton != null) _curveFanSpeedRadioButton.Click += CurveFanSpeedRadioButton_Click;
+        if (_cpuCurveRadioButton != null) _cpuCurveRadioButton.IsCheckedChanged += (_, _) => ShowSelectedFanCurve();
+        InitializeFanCurveEditor();
         if (_setManualSpeedButton != null) _setManualSpeedButton.Click += SetManualSpeedButton_OnClick;
 
         // Battery calibration handlers
@@ -279,6 +333,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         if (fanControlPanel != null)
             fanControlPanel.IsVisible = _client.IsFeatureAvailable("fan_speed") || AppState.DevMode;
+
+        if (_curveFanSpeedRadioButton != null)
+            _curveFanSpeedRadioButton.IsVisible = _client.IsFeatureAvailable("fan_curve") || AppState.DevMode;
 
         if (batteryTab != null)
         {
@@ -490,9 +547,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var cpuSpeed = ApplyFanSpeed(_settings.FanSpeed?.Cpu, ref _cpuFanSpeed, _cpuFanSlider, _cpuFanTextBlock);
         var gpuSpeed = ApplyFanSpeed(_settings.FanSpeed?.Gpu, ref _gpuFanSpeed, _gpuFanSlider, _gpuFanTextBlock);
 
-        var isAutoMode = cpuSpeed == 0 && gpuSpeed == 0;
-        var isMaxMode = cpuSpeed == 100 && gpuSpeed == 100;
-        var isManualMode = !isAutoMode && !isMaxMode;
+        // While the daemon follows the fan curve, fan_speed holds the curve's last values
+        var isCurveMode = _settings.FanCurve?.Enabled == true;
+        var isAutoMode = !isCurveMode && cpuSpeed == 0 && gpuSpeed == 0;
+        var isMaxMode = !isCurveMode && cpuSpeed == 100 && gpuSpeed == 100;
+        var isManualMode = !isCurveMode && !isAutoMode && !isMaxMode;
 
         _isManualFanControl = isManualMode;
 
@@ -504,6 +563,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         if (_manualFanSpeedRadioButton != null)
             _manualFanSpeedRadioButton.IsChecked = isManualMode;
+
+        if (_curveFanSpeedRadioButton != null)
+            _curveFanSpeedRadioButton.IsChecked = isCurveMode;
+
+        if (isCurveMode && !_fanCurveLoaded)
+            _ = LoadFanCurveAsync();
 
         ApplyKeyboardSettings();
         ApplyBackLogoSettingsToUI();
@@ -767,18 +832,23 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _ => "balanced"
         };
 
+        // Only showing the current profile (e.g. at startup): the daemon has just paused the fan curve, keep it on
+        var keepFanCurve = _settings?.FanCurve?.Enabled == true && _settings.ThermalProfile?.Current == profile;
+
         await _client.SetThermalProfileAsync(profile);
 
         if (profile == "quiet")
         {
-            await _client.SetFanSpeedAsync(0, 0);
+            if (!keepFanCurve)
+                await _client.SetFanSpeedAsync(0, 0);
             _isManualFanControl = false;
             if (!AppState.DevMode)
             {
                 if (_manualFanSpeedRadioButton != null) _manualFanSpeedRadioButton.IsChecked = false;
-                if (_autoFanSpeedRadioButton != null) _autoFanSpeedRadioButton.IsChecked = true;
+                if (_autoFanSpeedRadioButton != null && !keepFanCurve) _autoFanSpeedRadioButton.IsChecked = true;
                 if (_manualFanSpeedRadioButton != null) _manualFanSpeedRadioButton.IsEnabled = false;
                 if (_maxFanSpeedRadioButton != null) _maxFanSpeedRadioButton.IsEnabled = false;
+                if (_curveFanSpeedRadioButton != null) _curveFanSpeedRadioButton.IsEnabled = false;
             }
 
             if (_thermalProfileInfoText != null)
@@ -788,6 +858,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             if (_maxFanSpeedRadioButton != null) _maxFanSpeedRadioButton.IsEnabled = true;
             if (_manualFanSpeedRadioButton != null) _manualFanSpeedRadioButton.IsEnabled = true;
+            if (_curveFanSpeedRadioButton != null) _curveFanSpeedRadioButton.IsEnabled = true;
             if (_thermalProfileInfoText != null)
                 _thermalProfileInfoText.Text = profile switch
                 {
@@ -894,6 +965,426 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         await _client.SetFanSpeedAsync(100, 100);
     }
+
+    #region Fan Curve
+
+    private const int FanCurveMinPoints = 2;
+    private const int FanCurveMaxPoints = 8;
+    private const double FanCurveChartMinTemp = 18;
+    private const double FanCurveChartMaxTemp = 102;
+
+    private void InitializeFanCurveEditor()
+    {
+        _cpuCurvePoints.CollectionChanged += (_, _) => UpdateFanCurveChart();
+        _gpuCurvePoints.CollectionChanged += (_, _) => UpdateFanCurveChart();
+        ShowSelectedFanCurve();
+
+        if (_fanCurveChart != null)
+        {
+            // Draw once and without animations: values change in place
+            _fanCurveChart.AnimationsSpeed = TimeSpan.Zero;
+            _fanCurveChart.EasingFunction = null;
+            // The temperature range follows the points of both curves (see UpdateFanCurveRange)
+            _fanCurveXAxis = CreateFanCurveAxis(FanCurveChartMinTemp, FanCurveChartMaxTemp, 10,
+                value => $"{value:0} °C");
+            _fanCurveChart.XAxes = new List<Axis> { _fanCurveXAxis };
+            _fanCurveChart.YAxes = new List<Axis>
+            {
+                CreateFanCurveAxis(-4, 104, 20, value => $"{value:0}%")
+            };
+            UpdateFanCurveChartStyle();
+        }
+
+        // Live status (temperature -> applied speed) while the curve editor is on screen
+        _fanCurveStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _fanCurveStatusTimer.Tick += FanCurveStatusTimer_Tick;
+        _fanCurveStatusTimer.Start();
+        Closed += (_, _) => _fanCurveStatusTimer.Stop();
+    }
+
+    private ObservableCollection<FanCurvePointItem> SelectedFanCurvePoints =>
+        _cpuCurveRadioButton?.IsChecked == false ? _gpuCurvePoints : _cpuCurvePoints;
+
+    private void ShowSelectedFanCurve()
+    {
+        if (_fanCurvePointsList != null)
+            _fanCurvePointsList.ItemsSource = SelectedFanCurvePoints;
+        UpdateFanCurveChartStyle();
+    }
+
+    private static Axis CreateFanCurveAxis(double min, double max, double step, Func<double, string> labeler)
+    {
+        return new Axis
+        {
+            MinLimit = min,
+            MaxLimit = max,
+            MinStep = step,
+            ForceStepToMin = true,
+            Labeler = labeler,
+            TextSize = 13,
+            LabelsPaint = new SolidColorPaint(SKColors.Gray),
+            SeparatorsPaint = new SolidColorPaint(new SKColor(255, 255, 255, 25)) { StrokeThickness = 1 }
+        };
+    }
+
+    /// <summary>
+    ///     Highlights the fan being edited; the other one stays behind in gray as a reference
+    /// </summary>
+    private void UpdateFanCurveChartStyle()
+    {
+        var cpuSelected = _cpuCurveRadioButton?.IsChecked != false;
+        StyleFanCurveSeries(_cpuCurveSeries, _cpuEdgeSeries, _cpuMarkerSeries, CpuCurveColor, cpuSelected);
+        StyleFanCurveSeries(_gpuCurveSeries, _gpuEdgeSeries, _gpuMarkerSeries, GpuCurveColor, !cpuSelected);
+
+        // Series are drawn in order: the fan being edited goes last, on top of the gray one
+        if (_fanCurveChart != null)
+        {
+            var cpu = new ISeries[] { _cpuEdgeSeries, _cpuCurveSeries, _cpuMarkerSeries };
+            var gpu = new ISeries[] { _gpuEdgeSeries, _gpuCurveSeries, _gpuMarkerSeries };
+            _fanCurveChart.Series = cpuSelected ? gpu.Concat(cpu).ToList() : cpu.Concat(gpu).ToList();
+        }
+        UpdateFanCurveRange();
+    }
+
+    /// <summary>
+    ///     Shows only the temperatures the curves cover (plus the current temperatures, if outside them).
+    ///     Both fans count, so the chart keeps the same scale when switching between CPU and GPU.
+    /// </summary>
+    private void UpdateFanCurveRange()
+    {
+        if (_fanCurveXAxis == null)
+            return;
+
+        var temps = _cpuCurveValues.Concat(_gpuCurveValues)
+            .Concat(_cpuMarkerValues).Concat(_gpuMarkerValues)
+            .Select(point => point.X ?? 0)
+            .ToList();
+
+        double min = FanCurveChartMinTemp, max = FanCurveChartMaxTemp;
+        if (temps.Count >= 2 && temps.Max() > temps.Min())
+        {
+            // Small margin so the points on the edges are not cut
+            min = Math.Max(temps.Min() - 2, FanCurveChartMinTemp);
+            max = Math.Min(temps.Max() + 2, FanCurveChartMaxTemp);
+        }
+
+        if (_fanCurveXAxis.MinLimit == min && _fanCurveXAxis.MaxLimit == max)
+            return;
+
+        _fanCurveXAxis.MinStep = max - min <= 34 ? 5 : 10;
+        _fanCurveXAxis.MinLimit = min;
+        _fanCurveXAxis.MaxLimit = max;
+    }
+
+    private static void StyleFanCurveSeries(LineSeries<ObservablePoint> curve, LineSeries<ObservablePoint> edges,
+        ScatterSeries<ObservablePoint> marker, SKColor color, bool selected)
+    {
+        var lineColor = selected ? color : new SKColor(120, 120, 128);
+
+        curve.Stroke = new SolidColorPaint(lineColor) { StrokeThickness = selected ? 3 : 2 };
+        curve.Fill = selected ? new SolidColorPaint(color.WithAlpha(35)) : null;
+        curve.GeometrySize = selected ? 10 : 0;
+        curve.GeometryStroke = new SolidColorPaint(lineColor) { StrokeThickness = 2 };
+        curve.GeometryFill = new SolidColorPaint(new SKColor(30, 30, 34));
+
+        // Below the first and above the last point the fan holds that point's speed
+        edges.Stroke = new SolidColorPaint(lineColor)
+            { StrokeThickness = 2, PathEffect = new DashEffect(new float[] { 6, 5 }) };
+        edges.Fill = selected ? new SolidColorPaint(color.WithAlpha(18)) : null;
+
+        marker.IsVisible = selected;
+        marker.Fill = new SolidColorPaint(color);
+    }
+
+    private void FillFanCurvePoints(ObservableCollection<FanCurvePointItem> target, List<int[]> points)
+    {
+        target.Clear();
+        foreach (var point in points.Where(point => point.Length == 2))
+            AddFanCurvePoint(target, point[0], point[1]);
+    }
+
+    private void AddFanCurvePoint(ObservableCollection<FanCurvePointItem> target, decimal temp, decimal percent)
+    {
+        var item = new FanCurvePointItem { Temp = temp, Percent = percent };
+        item.PropertyChanged += (_, _) => UpdateFanCurveChart();
+        target.Add(item);
+    }
+
+    private async Task LoadFanCurveAsync()
+    {
+        if (!_isConnected)
+            return;
+
+        try
+        {
+            var curve = await _client.GetFanCurveAsync();
+            if (curve == null)
+                return;
+
+            _fanCurveDefaults = curve.Defaults;
+            FillFanCurvePoints(_cpuCurvePoints, curve.Cpu);
+            FillFanCurvePoints(_gpuCurvePoints, curve.Gpu);
+            _fanCurveLoaded = true;
+            UpdateFanCurveStatus(curve);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to load fan curve: {ex.Message}");
+        }
+    }
+
+    private async void CurveFanSpeedRadioButton_Click(object? sender, RoutedEventArgs e)
+    {
+        _isManualFanControl = false;
+        if (!_fanCurveLoaded)
+            await LoadFanCurveAsync();
+    }
+
+    private async void AddFanCurvePointButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var points = SelectedFanCurvePoints;
+        if (points.Count >= FanCurveMaxPoints)
+        {
+            await ShowMessageBox("Fan Curve", $"A curve can have at most {FanCurveMaxPoints} points.");
+            return;
+        }
+
+        var last = points.LastOrDefault();
+        var temp = Math.Min((last?.Temp ?? 45) + 5, 100);
+        AddFanCurvePoint(points, temp, last?.Percent ?? 50);
+    }
+
+    private async void RemoveFanCurvePointButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: FanCurvePointItem item })
+            return;
+
+        var points = SelectedFanCurvePoints;
+        if (points.Count <= FanCurveMinPoints)
+        {
+            await ShowMessageBox("Fan Curve", $"A curve needs at least {FanCurveMinPoints} points.");
+            return;
+        }
+
+        points.Remove(item);
+    }
+
+    private void RestoreFanCurveButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var isCpu = ReferenceEquals(SelectedFanCurvePoints, _cpuCurvePoints);
+        FillFanCurvePoints(SelectedFanCurvePoints, isCpu ? _fanCurveDefaults.Cpu : _fanCurveDefaults.Gpu);
+    }
+
+    private async void ApplyFanCurveButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_isConnected)
+            return;
+
+        var cpu = ToFanCurve(_cpuCurvePoints);
+        var gpu = ToFanCurve(_gpuCurvePoints);
+        var error = ValidateFanCurve(cpu, "CPU") ?? ValidateFanCurve(gpu, "GPU");
+        if (error != null)
+        {
+            await ShowMessageBox("Invalid Fan Curve", error);
+            return;
+        }
+
+        try
+        {
+            var (ok, daemonError) = await _client.SetFanCurveAsync(cpu, gpu, true);
+            if (!ok)
+            {
+                await ShowMessageBox("Fan Curve Error", daemonError ?? "Failed to apply fan curve");
+                return;
+            }
+
+            _isManualFanControl = false;
+            await LoadFanCurveAsync();
+        }
+        catch (Exception ex)
+        {
+            await ShowMessageBox("Fan Curve Error", $"Failed to apply fan curve: {ex.Message}");
+        }
+    }
+
+    private async void FanCurveStatusTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isConnected || !_fanCurveLoaded || _curveFanSpeedRadioButton?.IsChecked != true ||
+            _powerPerformanceTab?.IsSelected != true)
+            return;
+
+        try
+        {
+            var curve = await _client.GetFanCurveAsync();
+            if (curve != null)
+                UpdateFanCurveStatus(curve);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to read fan curve status: {ex.Message}");
+        }
+    }
+
+    private void UpdateFanCurveStatus(FanCurveSettings curve)
+    {
+        _fanCurveStatus = curve.Status;
+
+        string text;
+        if (!curve.Enabled)
+            text = "Curve not active, press \"Apply curve\" to use it";
+        else if (curve.Status.Paused == "profile")
+            text = "Paused: the current power profile keeps the fans on Auto";
+        else
+            text = $"{DescribeFanCurveStatus("CPU", curve.Status.Cpu)}   ·   " +
+                   $"{DescribeFanCurveStatus("GPU", curve.Status.Gpu)}";
+
+        SetText(_fanCurveStatusText, text);
+        UpdateFanCurveChart();
+    }
+
+    private static string DescribeFanCurveStatus(string fan, FanCurveFanStatus status)
+    {
+        if (status.Source == "none" || status.Temp == null)
+            return $"{fan}: no temperature, Auto";
+
+        var source = string.Equals(status.Source, fan, StringComparison.OrdinalIgnoreCase)
+            ? ""
+            : $" ({status.Source.ToUpperInvariant()} temp)";
+        var speed = status.Applied == 0 ? "Auto" : $"{status.Applied}%";
+        return $"{fan} {status.Temp:0} °C{source} → {speed}";
+    }
+
+    private void UpdateFanCurveChart()
+    {
+        // Points and markers are updated in place, so the chart only moves when a value really changes
+        SyncFanCurveValues(_cpuCurveValues, _cpuEdgeValues, _cpuCurvePoints);
+        SyncFanCurveValues(_gpuCurveValues, _gpuEdgeValues, _gpuCurvePoints);
+        SyncFanCurveMarker(_cpuMarkerValues, _fanCurveStatus.Cpu);
+        SyncFanCurveMarker(_gpuMarkerValues, _fanCurveStatus.Gpu);
+        UpdateFanCurveRange();
+    }
+
+    private static void SyncFanCurveValues(ObservableCollection<ObservablePoint> values,
+        ObservableCollection<ObservablePoint> edges, IEnumerable<FanCurvePointItem> points)
+    {
+        var current = points
+            .Where(point => point.Temp != null && point.Percent != null)
+            .Select(point => new ObservablePoint((double)point.Temp!, (double)point.Percent!))
+            .ToList();
+
+        // Auto (0%) is kept until the next point, there is no line between them
+        var curve = new List<ObservablePoint>();
+        for (var i = 0; i < current.Count; i++)
+        {
+            curve.Add(current[i]);
+            if (current[i].Y == 0 && i + 1 < current.Count)
+                curve.Add(new ObservablePoint(current[i + 1].X, null));
+        }
+
+        var firstEnd = current.FirstOrDefault(point => point.Y > 0) ?? current.LastOrDefault();
+
+        // Flat lines from the chart edges to the first and last points (null Y leaves a gap between them)
+        var edgePoints = current.Count == 0
+            ? new List<ObservablePoint>()
+            : new List<ObservablePoint>
+            {
+                new(FanCurveChartMinTemp, current[0].Y), new(firstEnd!.X, current[0].Y), new(firstEnd.X, null),
+                new(current[^1].X, current[^1].Y), new(FanCurveChartMaxTemp, current[^1].Y)
+            };
+
+        ReplaceIfChanged(values, curve);
+        ReplaceIfChanged(edges, edgePoints);
+    }
+
+    private static void ReplaceIfChanged(ObservableCollection<ObservablePoint> values, List<ObservablePoint> points)
+    {
+        if (points.Count == values.Count &&
+            points.Select((point, i) => values[i].X == point.X && values[i].Y == point.Y).All(same => same))
+            return;
+
+        values.Clear();
+        foreach (var point in points)
+            values.Add(point);
+    }
+
+    private static void SyncFanCurveMarker(ObservableCollection<ObservablePoint> values, FanCurveFanStatus status)
+    {
+        if (status.Temp == null || status.Source == "none")
+        {
+            values.Clear();
+            return;
+        }
+
+        var temp = Math.Round(status.Temp.Value);
+        if (values.Count == 0)
+        {
+            values.Add(new ObservablePoint(temp, status.Applied));
+            return;
+        }
+
+        if (values[0].X != temp)
+            values[0].X = temp;
+        if (values[0].Y != status.Applied)
+            values[0].Y = status.Applied;
+    }
+
+    private static List<int[]> ToFanCurve(IEnumerable<FanCurvePointItem> points)
+    {
+        // An empty box becomes -1 so validation reports it
+        return points.Select(point => new[] { (int)(point.Temp ?? -1), (int)(point.Percent ?? -1) }).ToList();
+    }
+
+    /// <summary>
+    ///     Same rules as the daemon, checked here to give feedback before sending the curve
+    /// </summary>
+    private static string? ValidateFanCurve(List<int[]> points, string fan)
+    {
+        if (points.Count < FanCurveMinPoints || points.Count > FanCurveMaxPoints)
+            return $"{fan} curve must have between {FanCurveMinPoints} and {FanCurveMaxPoints} points";
+
+        if (points.Any(point => point[0] < 20 || point[0] > 100))
+            return $"{fan} curve temperatures must be between 20 and 100 °C";
+
+        if (points.Any(point => point[1] < 0 || point[1] > 100))
+            return $"{fan} curve percentages must be between 0 and 100";
+
+        for (var i = 1; i < points.Count; i++)
+        {
+            if (points[i][0] <= points[i - 1][0])
+                return $"{fan} curve: temperatures must increase from point to point";
+            if (points[i][1] < points[i - 1][1])
+                return $"{fan} curve: fan speed must not decrease as the temperature rises";
+        }
+
+        if (InterpolateFanCurve(points, 90) < 70)
+            return $"{fan} curve: at 90 °C the fan must be at least 70%";
+
+        return null;
+    }
+
+    private static double InterpolateFanCurve(List<int[]> points, double temp)
+    {
+        if (temp <= points[0][0])
+            return points[0][1];
+        if (temp >= points[^1][0])
+            return points[^1][1];
+
+        for (var i = 1; i < points.Count; i++)
+        {
+            if (temp > points[i][0])
+                continue;
+
+            var (t1, p1, t2, p2) = (points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]);
+            // Auto has no speed to start from, so it is kept until the next point
+            if (p1 == 0 && temp < t2)
+                return 0;
+            return Math.Round(p1 + (p2 - p1) * (temp - t1) / (t2 - t1));
+        }
+
+        return points[^1][1];
+    }
+
+    #endregion
 
     private async void StartCalibrationButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1445,4 +1936,35 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     #endregion
+}
+
+/// <summary>
+///     One editable point of a fan curve
+/// </summary>
+public class FanCurvePointItem : INotifyPropertyChanged
+{
+    private decimal? _percent;
+    private decimal? _temp;
+
+    public decimal? Temp
+    {
+        get => _temp;
+        set
+        {
+            _temp = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Temp)));
+        }
+    }
+
+    public decimal? Percent
+    {
+        get => _percent;
+        set
+        {
+            _percent = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Percent)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }

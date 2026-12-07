@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="clr-namespace:DivAcerManagerMax"
         xmlns:material="using:Material.Icons.Avalonia"
+        xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.Avalonia;assembly=LiveChartsCore.SkiaSharpView.Avalonia"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
 
         x:Class="DivAcerManagerMax.MainWindow"
@@ -57,7 +58,7 @@
                 </TabItem>
 
                 <!-- Power & Performance Tab -->
-                <TabItem Header="Power &amp; Performance">
+                <TabItem Header="Power &amp; Performance" x:Name="PowerPerformancePanel">
                     <ScrollViewer>
                         <StackPanel Margin="10,0,20,0">
                             <TextBlock Text="Power &amp; Performance" Classes="SectionHeader" />
@@ -172,6 +173,14 @@
                                             </StackPanel>
                                         </RadioButton>
 
+                                        <RadioButton x:Name="CurveFanSpeedRadioButton" GroupName="FanModeGroup"
+                                                     Margin="0 0 15 0">
+                                            <StackPanel>
+                                                <material:MaterialIcon Kind="ChartBellCurve" Width="48" Height="48" />
+                                                <TextBlock Text="Curve" HorizontalAlignment="Center" />
+                                            </StackPanel>
+                                        </RadioButton>
+
                                     </StackPanel>
                                     <TextBlock x:Name="ManualDisabledInfoText" Opacity="0.5"
                                                Text="Manual fan controls are disabled to ensure quiet operation"
@@ -206,6 +215,95 @@
 
                                         <TextBlock Text="Note: Low fan speeds may result in higher temperatures"
                                                    Foreground="#FFA500" Margin="0 10 0 0" FontSize="12" />
+                                    </StackPanel>
+
+                                    <!-- Fan Curve -->
+                                    <StackPanel x:Name="FanCurvePanel"
+                                                IsVisible="{Binding ElementName=CurveFanSpeedRadioButton, Path=IsChecked}">
+                                        <TextBlock Text="Set the fan speed for each temperature. The daemon keeps applying the curve even with DAMX closed."
+                                                   Opacity="0.7" TextWrapping="Wrap" Margin="0 15 0 10" />
+
+                                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0 0 0 10">
+                                            <RadioButton x:Name="CpuCurveRadioButton" GroupName="FanCurveFanGroup"
+                                                         Classes="Compact" IsChecked="True">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <material:MaterialIcon Kind="Cpu64Bit" Width="20" Height="20" />
+                                                    <TextBlock Text="CPU fan" Margin="0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </RadioButton>
+                                            <RadioButton x:Name="GpuCurveRadioButton" GroupName="FanCurveFanGroup"
+                                                         Classes="Compact">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <material:MaterialIcon Kind="ExpansionCardVariant" Width="20"
+                                                                           Height="20" />
+                                                    <TextBlock Text="GPU fan" Margin="0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </RadioButton>
+                                        </StackPanel>
+
+                                        <Grid ColumnDefinitions="Auto,*" Margin="0 5">
+                                            <StackPanel Grid.Column="0" Margin="0 0 20 0">
+                                                <ItemsControl x:Name="FanCurvePointsList">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="views:FanCurvePointItem">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6"
+                                                                        Margin="0 0 0 6">
+                                                                <NumericUpDown Value="{Binding Temp}" Minimum="20"
+                                                                               Maximum="100" Increment="1"
+                                                                               FormatString="0" Width="135" />
+                                                                <TextBlock Text="°C  →" VerticalAlignment="Center" />
+                                                                <NumericUpDown Value="{Binding Percent}" Minimum="0"
+                                                                               Maximum="100" Increment="5"
+                                                                               FormatString="0" Width="135" />
+                                                                <TextBlock Text="%" VerticalAlignment="Center" />
+                                                                <Button Classes="Ghost" Click="RemoveFanCurvePointButton_OnClick"
+                                                                        ToolTip.Tip="Remove point">
+                                                                    <material:MaterialIcon Kind="Close" Width="18" Height="18" />
+                                                                </Button>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+
+                                                <Button x:Name="AddFanCurvePointButton" Classes="Secondary"
+                                                        Click="AddFanCurvePointButton_OnClick">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <material:MaterialIcon Kind="Plus" Width="18" Height="18" />
+                                                        <TextBlock Text="Add point" Margin="0" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+
+                                            <lvc:CartesianChart x:Name="FanCurveChart" Grid.Column="1" Height="290" MinWidth="320"
+                                                                VerticalAlignment="Top" />
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="*,Auto" Margin="0 15 0 0">
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0 0 20 0">
+                                                <TextBlock x:Name="FanCurveStatusText" Text="Curve not active"
+                                                           FontWeight="SemiBold" Margin="0" TextWrapping="Wrap" />
+                                                <TextBlock Text="0% means the firmware controls that fan (Auto). At 90 °C a curve must reach at least 70%."
+                                                           Foreground="#FFA500" Margin="0 5 0 0" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10"
+                                                        VerticalAlignment="Center">
+                                                <Button x:Name="RestoreFanCurveButton" Classes="Secondary"
+                                                        Click="RestoreFanCurveButton_OnClick">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <material:MaterialIcon Kind="Restore" Width="18" Height="18" />
+                                                        <TextBlock Text="Restore default" Margin="0" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button x:Name="ApplyFanCurveButton" Padding="18 8"
+                                                        Click="ApplyFanCurveButton_OnClick">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <material:MaterialIcon Kind="Check" Width="18" Height="18" />
+                                                        <TextBlock Text="Apply curve" Margin="0" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

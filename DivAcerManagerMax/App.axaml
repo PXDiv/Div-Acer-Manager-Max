@@ -135,6 +135,41 @@
             <Setter Property="BorderBrush" Value="#7aa7cc" />
         </Style>
 
+        <!-- Secondary button: outline only (e.g. Add point / Restore default in the fan curve editor) -->
+        <Style Selector="Button.Secondary">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#cfe8fb" />
+            <Setter Property="BorderBrush" Value="#3d6f96" />
+        </Style>
+
+        <Style Selector="Button.Secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1f3a52" />
+            <Setter Property="Foreground" Value="#ffffff" />
+            <Setter Property="BorderBrush" Value="#40a1f1" />
+        </Style>
+
+        <Style Selector="Button.Secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#17324a" />
+        </Style>
+
+        <!-- Icon-only button without background (e.g. remove a fan curve point) -->
+        <Style Selector="Button.Ghost">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#8a8a92" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="6" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Button.Ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#3a2024" />
+            <Setter Property="Foreground" Value="#ff6b6b" />
+        </Style>
+
+        <Style Selector="Button.Ghost:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#4a2228" />
+        </Style>
+
         <!-- Radio Button Styles with Gradients -->
         <Style Selector="RadioButton">
             <Setter Property="FontFamily" Value="{StaticResource OxaniumFont}" />
@@ -213,6 +248,18 @@
         <Style Selector="RadioButton:checked">
             <Setter Property="Width" Value="150" />
             <Setter Property="Foreground" Value="#112139" />
+        </Style>
+
+        <!-- Compact selector (CPU/GPU choice in the fan curve editor) -->
+        <Style Selector="RadioButton.Compact">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Width" Value="140" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="RadioButton.Compact:checked">
+            <Setter Property="Width" Value="140" />
         </Style>
 
         <!-- Selected + Pointer over state -->
