@@ -832,16 +832,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _ => "balanced"
         };
 
+        // Only showing the current profile (e.g. at startup): the daemon has just paused the fan curve, keep it on
+        var keepFanCurve = _settings?.FanCurve?.Enabled == true && _settings.ThermalProfile?.Current == profile;
+
         await _client.SetThermalProfileAsync(profile);
 
         if (profile == "quiet")
         {
-            await _client.SetFanSpeedAsync(0, 0);
+            if (!keepFanCurve)
+                await _client.SetFanSpeedAsync(0, 0);
             _isManualFanControl = false;
             if (!AppState.DevMode)
             {
                 if (_manualFanSpeedRadioButton != null) _manualFanSpeedRadioButton.IsChecked = false;
-                if (_autoFanSpeedRadioButton != null) _autoFanSpeedRadioButton.IsChecked = true;
+                if (_autoFanSpeedRadioButton != null && !keepFanCurve) _autoFanSpeedRadioButton.IsChecked = true;
                 if (_manualFanSpeedRadioButton != null) _manualFanSpeedRadioButton.IsEnabled = false;
                 if (_maxFanSpeedRadioButton != null) _maxFanSpeedRadioButton.IsEnabled = false;
                 if (_curveFanSpeedRadioButton != null) _curveFanSpeedRadioButton.IsEnabled = false;
