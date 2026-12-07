@@ -1343,13 +1343,13 @@ class DaemonServer:
                         "error": "Fan speed control is not supported on this device"
                     }
 
-                # Any explicit fan speed (Auto, Max, Manual, Quiet) takes over from the fan curve
-                if self.manager.fan_curve:
-                    self.manager.fan_curve.disable()
-
                 cpu = params.get("cpu", 0)
                 gpu = params.get("gpu", 0)
-                success = self.manager.set_fan_speed(cpu, gpu)
+                # Any explicit fan speed (Auto, Max, Manual, Quiet) takes over from the fan curve
+                if self.manager.fan_curve:
+                    success = self.manager.fan_curve.set_fixed_speed(cpu, gpu)
+                else:
+                    success = self.manager.set_fan_speed(cpu, gpu)
                 return {
                     "success": success,
                     "data": {"cpu": cpu, "gpu": gpu} if success else None,

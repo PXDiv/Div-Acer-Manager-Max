@@ -37,7 +37,8 @@ DEFAULT_GPU_CURVE = [[50, 0], [60, 35], [70, 50], [80, 70], [87, 100]]
 
 
 def interpolate(points: List[List[int]], temp: float) -> int:
-    """Fan percentage for a temperature, linear between the two neighbouring points"""
+    """Fan percentage for a temperature, linear between the two neighbouring points (Auto has no speed to
+    start from, so it is kept until the next point)"""
     if temp <= points[0][0]:
         return points[0][1]
     if temp >= points[-1][0]:
@@ -45,6 +46,8 @@ def interpolate(points: List[List[int]], temp: float) -> int:
 
     for (t1, p1), (t2, p2) in zip(points, points[1:]):
         if t1 <= temp <= t2:
+            if p1 == 0 and temp < t2:
+                return 0
             return round(p1 + (p2 - p1) * (temp - t1) / (t2 - t1))
 
     return points[-1][1]
@@ -101,8 +104,13 @@ def apply_hysteresis(state: Dict, target: int, temp: float) -> int:
     return state["target"]
 
 
-def ramp(state: Dict, target: int, elapsed: float, hot: bool) -> int:
-    """Move the written speed towards the target a few percent per second (0 = Auto is reached last)"""
+def lowest_speed(points: List[List[int]]) -> int:
+    """Lowest fixed speed of a curve, below it the fan goes to Auto"""
+    return min((p for _, p in points if p > 0), default=0)
+
+
+def ramp(state: Dict, target: int, elapsed: float, hot: bool, lowest: int) -> int:
+    """Move the written speed towards the target a few percent per second (Auto comes after the lowest speed)"""
     output = state.get("output") or 0
 
     if output == 0:
@@ -112,7 +120,9 @@ def ramp(state: Dict, target: int, elapsed: float, hot: bool) -> int:
         step = RAMP_UP_HOT_PER_SECOND if hot else RAMP_UP_PER_SECOND
         output = min(target, output + step * elapsed)
     else:
-        output = max(target, output - RAMP_DOWN_PER_SECOND * elapsed)
+        output = max(target or lowest, output - RAMP_DOWN_PER_SECOND * elapsed)
+        if target == 0 and output <= lowest:
+            output = 0
 
     state["output"] = output
     return round(output)
@@ -202,7 +212,6 @@ class FanCurveController:
 
         self.paused = None
         self.force_write = True
-        self.last_written = None
         self.last_tick = None
         self.fans = {"cpu": {}, "gpu": {}}
         self.status = {"cpu": self._fan_status(None, "none", 0), "gpu": self._fan_status(None, "none", 0)}
@@ -393,7 +402,7 @@ class FanCurveController:
         gpu_temp = self._read_gpu_temp()
 
         with self.lock:
-            if not self.enabled:
+            if not self.enabled or not self.running:
                 return
 
             now = time.monotonic()
@@ -403,6 +412,8 @@ class FanCurveController:
             if profile in PAUSED_PROFILES:
                 if self.paused is None:
                     log.info(f"Fan curve paused, the '{profile}' profile keeps the fans on Auto")
+                    # The profile may have changed while the last speed was being written
+                    self.manager.set_fan_speed(0, 0)
                 self.paused = "profile"
                 self.force_write = True
                 # The firmware drives the fans meanwhile, restart from Auto when resuming
@@ -443,14 +454,17 @@ class FanCurveController:
                 gpu_target = apply_hysteresis(self.fans["gpu"], interpolate(self.gpu_curve, gpu_temp), gpu_temp)
 
                 # Very hot: the fans speed up faster, cooling comes first
-                cpu_speed = ramp(self.fans["cpu"], cpu_target, elapsed, cpu_temp_raw >= SAFETY_TEMP)
-                gpu_speed = ramp(self.fans["gpu"], gpu_target, elapsed, gpu_temp_raw >= SAFETY_TEMP)
+                cpu_speed = ramp(self.fans["cpu"], cpu_target, elapsed, cpu_temp_raw >= SAFETY_TEMP,
+                                 lowest_speed(self.cpu_curve))
+                gpu_speed = ramp(self.fans["gpu"], gpu_target, elapsed, gpu_temp_raw >= SAFETY_TEMP,
+                                 lowest_speed(self.gpu_curve))
                 self.status = {"cpu": self._fan_status(cpu_temp, "cpu", cpu_speed),
                                "gpu": self._fan_status(gpu_temp, gpu_source, gpu_speed)}
 
-            if self.force_write or (cpu_speed, gpu_speed) != self.last_written:
+            # Compare with the driver, it changes the speed on its own when the charger is (un)plugged
+            current = self.manager.get_fan_speed()
+            if self.force_write or current != (str(cpu_speed), str(gpu_speed)):
                 if self.manager.set_fan_speed(cpu_speed, gpu_speed):
-                    self.last_written = (cpu_speed, gpu_speed)
                     self.force_write = False
 
     # ----- API used by the daemon commands -----
@@ -518,15 +532,18 @@ class FanCurveController:
             log.warning(f"Could not read the current fan speed: {e}")
         return fans
 
-    def disable(self):
-        """Stop following the curve because another fan mode was chosen (keeps the points)"""
+    def set_fixed_speed(self, cpu: int, gpu: int) -> bool:
+        """Another fan mode was chosen: once it is applied, stop following the curve (keeps the points)"""
         with self.lock:
+            if not self.manager.set_fan_speed(cpu, gpu):
+                return False
             if not self.enabled:
-                return
+                return True
             self.enabled = False
             self.paused = None
             self.save()
         log.info("Fan curve disabled by a fan speed change")
+        return True
 
     def shutdown(self):
         """Hand the fans back to the firmware when the daemon stops; the curve resumes on next start"""
