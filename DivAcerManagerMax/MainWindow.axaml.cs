@@ -1268,16 +1268,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             .Select(point => new ObservablePoint((double)point.Temp!, (double)point.Percent!))
             .ToList();
 
+        // Auto (0%) is kept until the next point, there is no line between them
+        var curve = new List<ObservablePoint>();
+        for (var i = 0; i < current.Count; i++)
+        {
+            curve.Add(current[i]);
+            if (current[i].Y == 0 && i + 1 < current.Count)
+                curve.Add(new ObservablePoint(current[i + 1].X, null));
+        }
+
+        var firstEnd = current.FirstOrDefault(point => point.Y > 0) ?? current.LastOrDefault();
+
         // Flat lines from the chart edges to the first and last points (null Y leaves a gap between them)
         var edgePoints = current.Count == 0
             ? new List<ObservablePoint>()
             : new List<ObservablePoint>
             {
-                new(FanCurveChartMinTemp, current[0].Y), new(current[0].X, current[0].Y), new(current[0].X, null),
+                new(FanCurveChartMinTemp, current[0].Y), new(firstEnd!.X, current[0].Y), new(firstEnd.X, null),
                 new(current[^1].X, current[^1].Y), new(FanCurveChartMaxTemp, current[^1].Y)
             };
 
-        ReplaceIfChanged(values, current);
+        ReplaceIfChanged(values, curve);
         ReplaceIfChanged(edges, edgePoints);
     }
 
@@ -1349,7 +1360,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private static double InterpolateFanCurve(List<int[]> points, double temp)
     {
-
         if (temp <= points[0][0])
             return points[0][1];
         if (temp >= points[^1][0])
@@ -1361,6 +1371,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 continue;
 
             var (t1, p1, t2, p2) = (points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]);
+            // Auto has no speed to start from, so it is kept until the next point
+            if (p1 == 0 && temp < t2)
+                return 0;
             return Math.Round(p1 + (p2 - p1) * (temp - t1) / (t2 - t1));
         }
 
