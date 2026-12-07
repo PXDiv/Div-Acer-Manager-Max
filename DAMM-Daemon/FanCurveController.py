@@ -22,6 +22,8 @@ TEMP_SMOOTHING_SECONDS = 4   # short temperature spikes are averaged out over ab
 RAMP_UP_PER_SECOND = 4       # the fan speed changes gradually instead of jumping
 RAMP_DOWN_PER_SECOND = 2
 RAMP_UP_HOT_PER_SECOND = 10  # from SAFETY_TEMP on the fans still ramp, but much faster
+LEAVE_AUTO_SECONDS = 5       # a fan leaves Auto only if the curve keeps asking for it, not on a short spike
+RETURN_AUTO_SECONDS = 30     # and it stays at the lowest speed for a while before going back to Auto
 GPU_TEMP_CACHE_SECONDS = 5   # nvidia-smi is expensive, do not run it on every cycle
 MIN_POINTS = 2
 MAX_POINTS = 8
@@ -109,13 +111,27 @@ def lowest_speed(points: List[List[int]]) -> int:
     return min((p for _, p in points if p > 0), default=0)
 
 
-def ramp(state: Dict, target: int, elapsed: float, hot: bool, lowest: int) -> int:
+def hold_auto(state: Dict, target: int, elapsed: float, hot: bool, lowest: int) -> float:
+    """Do not switch between Auto and a fixed speed until the curve has asked for it for a while"""
+    output = state.get("output") or 0
+
+    if (target == 0) == (output == 0) or (hot and target > 0):
+        state["wait"] = 0
+        return target
+
+    state["wait"] = state.get("wait", 0) + elapsed
+    if output == 0:
+        return target if state["wait"] > LEAVE_AUTO_SECONDS else 0
+    return target if state["wait"] > RETURN_AUTO_SECONDS else min(output, lowest)
+
+
+def ramp(state: Dict, target: float, elapsed: float, hot: bool, lowest: int) -> int:
     """Move the written speed towards the target a few percent per second (Auto comes after the lowest speed)"""
     output = state.get("output") or 0
 
     if output == 0:
-        # Coming from Auto: the firmware speed is unknown, start at the target
-        output = target
+        # Coming from Auto: the firmware speed is unknown, start low (or at the target if very hot)
+        output = target if hot else min(target, lowest)
     elif target > output:
         step = RAMP_UP_HOT_PER_SECOND if hot else RAMP_UP_PER_SECOND
         output = min(target, output + step * elapsed)
@@ -419,6 +435,7 @@ class FanCurveController:
                 # The firmware drives the fans meanwhile, restart from Auto when resuming
                 for fan in self.fans.values():
                     fan["output"] = 0
+                    fan["wait"] = 0
                 return
 
             if self.paused:
@@ -454,10 +471,12 @@ class FanCurveController:
                 gpu_target = apply_hysteresis(self.fans["gpu"], interpolate(self.gpu_curve, gpu_temp), gpu_temp)
 
                 # Very hot: the fans speed up faster, cooling comes first
-                cpu_speed = ramp(self.fans["cpu"], cpu_target, elapsed, cpu_temp_raw >= SAFETY_TEMP,
-                                 lowest_speed(self.cpu_curve))
-                gpu_speed = ramp(self.fans["gpu"], gpu_target, elapsed, gpu_temp_raw >= SAFETY_TEMP,
-                                 lowest_speed(self.gpu_curve))
+                cpu_hot, gpu_hot = cpu_temp_raw >= SAFETY_TEMP, gpu_temp_raw >= SAFETY_TEMP
+                cpu_lowest, gpu_lowest = lowest_speed(self.cpu_curve), lowest_speed(self.gpu_curve)
+                cpu_target = hold_auto(self.fans["cpu"], cpu_target, elapsed, cpu_hot, cpu_lowest)
+                gpu_target = hold_auto(self.fans["gpu"], gpu_target, elapsed, gpu_hot, gpu_lowest)
+                cpu_speed = ramp(self.fans["cpu"], cpu_target, elapsed, cpu_hot, cpu_lowest)
+                gpu_speed = ramp(self.fans["gpu"], gpu_target, elapsed, gpu_hot, gpu_lowest)
                 self.status = {"cpu": self._fan_status(cpu_temp, "cpu", cpu_speed),
                                "gpu": self._fan_status(gpu_temp, gpu_source, gpu_speed)}
 
