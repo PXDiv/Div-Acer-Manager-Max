@@ -1,0 +1,37 @@
+{
+  "files.exclude": {
+    "**/*.o": true,
+    "**/*.ko": true,
+    "**/*.mod": true,
+    "**/*.mod.c": true,
+    "**/.*.cmd": true,
+    "**/Module.symvers": true,
+    "**/modules.order": true,
+    "**/.tmp_versions": true,
+    "**/bin": true,
+    "**/obj": true,
+    "**/__pycache__": true
+  },
+  "files.watcherExclude": {
+    "**/driver/src/*.o": true,
+    "**/driver/src/*.ko": true,
+    "**/driver/src/.*.cmd": true,
+    "**/DivAcerManagerMax/bin": true,
+    "**/DivAcerManagerMax/obj": true
+  },
+  "search.exclude": {
+    "**/*.o": true,
+    "**/*.ko": true,
+    "**/*.mod.c": true,
+    "**/.*.cmd": true,
+    "**/bin": true,
+    "**/obj": true
+  },
+  "C_Cpp.files.exclude": {
+    "**/*.mod.c": true,
+    "**/*.o": true,
+    "**/*.ko": true
+  },
+  "C_Cpp.default.cStandard": "gnu11",
+  "C_Cpp.default.intelliSenseMode": "linux-gcc-x64"
+}

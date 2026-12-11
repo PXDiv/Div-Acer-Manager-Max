@@ -25,3 +25,6 @@ driver/src/modules.order
 # Claves de firma y secretos (nunca subir)
 *.priv
 MOK.der
+
+# Capturas y material de revisión local
+/revision/

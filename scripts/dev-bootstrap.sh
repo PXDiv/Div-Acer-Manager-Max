@@ -123,6 +123,22 @@ if [[ "$BUILD_DRIVER" == true ]]; then
   fi
 fi
 
+print -- "== VSCode (opcional) =="
+if [[ -f "$REPO_DIR/.vscode/c_cpp_properties.json" ]]; then
+  if grep -q "$KERNEL" "$REPO_DIR/.vscode/c_cpp_properties.json"; then
+    print -- "  ✅ IntelliSense configurado para $KERNEL"
+  else
+    print -- "  ⚠️  .vscode/c_cpp_properties.json es de otro kernel"
+    print -- "     Ejecuta: ./scripts/gen-vscode-config.sh"
+    WARN+=("vscode")
+  fi
+else
+  print -- "  ⚠️  Sin .vscode/c_cpp_properties.json"
+  print -- "     Ejecuta: ./scripts/gen-vscode-config.sh"
+  WARN+=("vscode")
+fi
+print -- ""
+
 print -- "== Resultado =="
 if (( ${#WARN} > 0 )); then
   print -- "  Entorno listo con advertencias: ${(j:, :)WARN}"

@@ -1,0 +1,35 @@
+{
+  "version": 4,
+  "configurations": [
+    {
+      "name": "Kernel module (6.12.121+deb13-amd64)",
+      "compilerPath": "/usr/bin/gcc",
+      "cStandard": "gnu11",
+      "intelliSenseMode": "linux-gcc-x64",
+      "includePath": [
+        "${workspaceFolder}/driver/src",
+        "/usr/src/linux-headers-6.12.121+deb13-common/arch/x86/include",
+        "/usr/src/linux-headers-6.12.121+deb13-amd64/arch/x86/include/generated",
+        "/usr/src/linux-headers-6.12.121+deb13-common/include",
+        "/usr/src/linux-headers-6.12.121+deb13-amd64/include",
+        "/usr/src/linux-headers-6.12.121+deb13-common/arch/x86/include/uapi",
+        "/usr/src/linux-headers-6.12.121+deb13-amd64/arch/x86/include/generated/uapi",
+        "/usr/src/linux-headers-6.12.121+deb13-common/include/uapi",
+        "/usr/src/linux-headers-6.12.121+deb13-amd64/include/generated/uapi"
+      ],
+      "defines": [
+        "__KERNEL__",
+        "MODULE",
+        "KBUILD_MODNAME=\"linuwu_sense\"",
+        "KBUILD_BASENAME=\"linuwu_sense\"",
+        "__KBUILD_MODNAME=kmod_linuwu_sense",
+        "CC_USING_FENTRY"
+      ],
+      "forcedInclude": [
+        "/usr/src/linux-headers-6.12.121+deb13-common/include/linux/compiler-version.h",
+        "/usr/src/linux-headers-6.12.121+deb13-common/include/linux/kconfig.h",
+        "/usr/src/linux-headers-6.12.121+deb13-common/include/linux/compiler_types.h"
+      ]
+    }
+  ]
+}

@@ -128,3 +128,36 @@ sudo dmesg | tail -100
 ## 9. Evidencias
 
 Las pruebas reales se guardan en `docs/evidence/`. Ver `docs/EVIDENCE.md`.
+
+## 10. Entorno de desarrollo (VSCode)
+
+Si VSCode marca en rojo los `#include <linux/...>` con mensajes como
+`cannot open source file "linux/init.h"`, **no es un error de sintaxis del C**.
+El C/C++ IntelliSense no conoce las rutas de los headers del kernel, que en
+Debian viven en `/usr/src/linux-headers-*` y no en `/usr/include`. El módulo
+compila correctamente con `make`.
+
+Para generar la configuración de IntelliSense con el kernel en ejecución:
+
+```zsh
+./scripts/gen-vscode-config.sh
+```
+
+Luego, en VSCode:
+
+1. `Ctrl+Shift+P` → `C/C++: Reset IntelliSense Database`
+2. `Ctrl+Shift+P` → `Developer: Reload Window`
+
+El archivo generado es `.vscode/c_cpp_properties.json`. Hay que regenerarlo
+después de cambiar de kernel. `.vscode/settings.json` oculta los artefactos
+(`.o`, `.ko`, `.mod.c`, `.*.cmd`) para que no aparezcan en el explorador ni
+IntelliSense intente analizarlos.
+
+Diagnóstico rápido para confirmar que el problema es solo del editor:
+
+```zsh
+make -C driver clean
+make -C driver
+```
+
+Si `make` termina con `linuwu_sense.ko` y sin errores, el código está bien.
