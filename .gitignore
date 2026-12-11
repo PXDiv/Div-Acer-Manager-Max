@@ -1,18 +1,27 @@
-
+# Build .NET
 DivAcerManagerMax/obj/
-
-DivAcerManagerMax/bin/Release/net9.0/linux-x64/
-
-DivAcerManagerMax/bin/Debug/net9.0/
-
+DivAcerManagerMax/bin/
 Publish/
-
 publish/
-
 buildPublish/
 
+# Python
 DAMM-Daemon/build/
-
 DAMM-Daemon/dist/
-
 DAMM-Daemon/__pycache__/
+
+# Artefactos de compilación del driver
+driver/**/*.ko
+driver/**/*.o
+driver/**/*.mod
+driver/**/*.mod.c
+driver/**/.*.cmd
+driver/Module.symvers
+driver/modules.order
+driver/.tmp_versions/
+driver/src/Module.symvers
+driver/src/modules.order
+
+# Claves de firma y secretos (nunca subir)
+*.priv
+MOK.der

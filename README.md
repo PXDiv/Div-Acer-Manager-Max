@@ -8,6 +8,13 @@
 
 **Div Acer Manager Max** is a feature-rich Linux GUI utility for Acer laptops powered by the incredible [Linuwu Sense](https://github.com/0x7375646F/Linuwu-Sense) drivers. It replicates and expands on Acer’s NitroSense and PredatorSense capabilities on Linux with full fan control, performance modes, battery optimization, backlight settings, and more — all wrapped in a modern Avalonia-based UI.
 
+> [!NOTE]
+> **Fork personal: DAMX para Acer Nitro AN515-58 en Debian 13**
+>
+> Este fork incorporará el protocolo de iluminación RGB de 4 zonas del AN515-58 y adapta el proyecto a Debian 13. Estado actual: **Fase 0 (base y documentación)**.
+> Documentación: [Matriz de pruebas](docs/TEST-MATRIX.md) · [Notas del modelo](docs/AN515-58-NOTES.md) · [Evidencias](docs/EVIDENCE.md).
+> Upstream original: [PXDiv/Div-Acer-Manager-Max](https://github.com/PXDiv/Div-Acer-Manager-Max).
+
 > [!CAUTION]
 > Project is under passive development.
 
