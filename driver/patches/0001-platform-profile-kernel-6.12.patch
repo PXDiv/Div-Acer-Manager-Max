@@ -1,0 +1,116 @@
+diff --git a/src/linuwu_sense.c b/src/linuwu_sense.c
+index 2845e86..09828b3 100644
+--- a/src/linuwu_sense.c
++++ b/src/linuwu_sense.c
+@@ -980,7 +980,9 @@ static const struct dmi_system_id non_acer_quirks[] __initconst = {
+     },
+     {}};
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,14,0)
+ static struct device *platform_profile_device;
++#endif
+ static bool platform_profile_support;
+ 
+ /*
+@@ -2489,17 +2491,42 @@ acer_predator_v4_platform_profile_probe(void *drvdata, unsigned long *choices)
+     return 0;
+ }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6,14,0)
++static int
++acer_predator_v4_platform_profile_get_compat(struct platform_profile_handler *pprof,
++                                             enum platform_profile_option *profile)
++{
++    (void)pprof;
++    return acer_predator_v4_platform_profile_get(NULL, profile);
++}
++
++static int
++acer_predator_v4_platform_profile_set_compat(struct platform_profile_handler *pprof,
++                                             enum platform_profile_option profile)
++{
++    (void)pprof;
++    return acer_predator_v4_platform_profile_set(NULL, profile);
++}
++
++static struct platform_profile_handler acer_predator_v4_platform_profile_handler = {
++    .profile_get = acer_predator_v4_platform_profile_get_compat,
++    .profile_set = acer_predator_v4_platform_profile_set_compat,
++};
++#endif
++
+ static int acer_predator_state_update(int value);
+ 
+ static acpi_status acer_predator_state_restore(int value);
+ 
+ static acpi_status battery_health_set(u8 function, u8 function_status);
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,14,0)
+ static const struct platform_profile_ops acer_predator_v4_platform_profile_ops = {
+     .probe = acer_predator_v4_platform_profile_probe,
+     .profile_get = acer_predator_v4_platform_profile_get,
+     .profile_set = acer_predator_v4_platform_profile_set,
+ };
++#endif
+ 
+ static int acer_platform_profile_setup(struct platform_device *device)
+ {
+@@ -2514,10 +2541,20 @@ static int acer_platform_profile_setup(struct platform_device *device)
+ 
+         for (retry = 0; retry < max_retries; retry++)
+         {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,14,0)
+             platform_profile_device = devm_platform_profile_register(
+                 &device->dev, "acer-wmi", NULL, &acer_predator_v4_platform_profile_ops);
+ 
+             if (!IS_ERR(platform_profile_device))
++#else
++            int err = acer_predator_v4_platform_profile_probe(
++                NULL, acer_predator_v4_platform_profile_handler.choices);
++
++            if (!err)
++                err = platform_profile_register(&acer_predator_v4_platform_profile_handler);
++
++            if (!err)
++#endif
+             {
+                 platform_profile_support = true;
+                 pr_info("Platform profile registered successfully on attempt %d\n", retry + 1);
+@@ -2547,8 +2584,13 @@ static int acer_platform_profile_setup(struct platform_device *device)
+                 return 0;
+             }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,14,0)
+             pr_warn("Failed to register platform profile (attempt %d/%d), error: %ld\n",
+                     retry + 1, max_retries, PTR_ERR(platform_profile_device));
++#else
++            pr_warn("Failed to register platform profile (attempt %d/%d), error: %d\n",
++                    retry + 1, max_retries, err);
++#endif
+ 
+             if (retry < max_retries - 1)
+             {
+@@ -2647,7 +2689,11 @@ static int acer_thermal_profile_change(void)
+         if (tp != acer_predator_v4_max_perf)
+             last_non_turbo_profile = tp;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,14,0)
+         platform_profile_notify(platform_profile_device);
++#else
++        platform_profile_notify();
++#endif
+     }
+ 
+     return 0;
+@@ -4822,6 +4868,11 @@ static void acer_platform_remove(struct platform_device *device)
+         four_zone_kb_state_save();
+     }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6,14,0)
++    if (platform_profile_support)
++        platform_profile_remove();
++#endif
++
+     acer_rfkill_exit();
+ }
+ 
