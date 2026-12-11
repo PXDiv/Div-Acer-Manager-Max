@@ -1,0 +1,154 @@
+== Fecha ==
+vie 11 dic 2026 12:06:01 -05
+
+== Sistema ==
+Linux debian 6.12.121+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.121-1 (2026-12-06) x86_64 GNU/Linux
+
+== Distro ==
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+VERSION_ID="13"
+
+== Modelo ==
+Acer
+Nitro AN515-58
+V2.21
+Jimny_ADH
+
+== BIOS ==
+V2.21
+06/09/2026
+
+== Secure Boot ==
+SecureBoot enabled
+
+== Kernel headers ==
+/usr/src/linux-headers-6.12.121+deb13-amd64
+
+== Modulos Acer ==
+acer_wmi               40960  0
+sparse_keymap          12288  1 acer_wmi
+platform_profile       12288  1 acer_wmi
+nvidia_wmi_ec_backlight    12288  0
+wmi_bmof               12288  0
+rfkill                 40960  10 acer_wmi,iwlmvm,bluetooth,cfg80211
+acer_wireless          16384  0
+video                  81920  5 nvidia_wmi_ec_backlight,acer_wmi,xe,i915,nvidia_modeset
+wmi                    28672  4 video,nvidia_wmi_ec_backlight,acer_wmi,wmi_bmof
+
+== Perfil termico ==
+balanced
+Opciones:
+low-power quiet balanced balanced-performance performance
+
+== LEDs ==
+enp43s0-0::lan
+enp43s0-1::lan
+enp43s0-2::lan
+input0::capslock
+input0::numlock
+input0::scrolllock
+phy0-led
+
+== Sysfs acer-wmi ==
+driver
+driver_override
+hwmon
+modalias
+power
+rfkill
+subsystem
+uevent
+
+== GPU ==
+0000:00:02.0 VGA compatible controller [0300]: Intel Corporation Alder Lake-P GT1 [UHD Graphics] [8086:46a3] (rev 0c)
+0000:01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA107 [GeForce RTX 2050] [10de:25ad] (rev a1)
+
+== NVIDIA ==
+nvidia-driver 550.163.01-2
+nvidia-driver-bin 550.163.01-2
+nvidia-driver-libs:amd64 550.163.01-2
+nvidia-driver-libs:i386 550.163.01-2
+
+== DKMS ==
+nvidia-current/550.163.01, 6.12.111+deb13-amd64, x86_64: installed
+nvidia-current/550.163.01, 6.12.113+deb13-amd64, x86_64: installed
+nvidia-current/550.163.01, 6.12.115+deb13.1-amd64, x86_64: installed
+nvidia-current/550.163.01, 6.12.116+deb13-amd64, x86_64: installed
+nvidia-current/550.163.01, 6.12.117+deb13-amd64, x86_64: installed
+nvidia-current/550.163.01, 6.12.118+deb13-amd64, x86_64: installed
+nvidia-current/550.163.01, 6.12.121+deb13-amd64, x86_64: installed
+
+== hwmon ==
+/sys/class/hwmon/hwmon0: acpitz
+/sys/class/hwmon/hwmon1: BAT1
+/sys/class/hwmon/hwmon2: ucsi_source_psy_USBC000:001
+/sys/class/hwmon/hwmon3: nvme
+/sys/class/hwmon/hwmon4: ACAD
+/sys/class/hwmon/hwmon5: spd5118
+/sys/class/hwmon/hwmon6: acer
+/sys/class/hwmon/hwmon7: iwlwifi_1
+/sys/class/hwmon/hwmon8: coretemp
+
+== Fans (si existen) ==
+/sys/class/hwmon/hwmon6/fan1_input:2564
+/sys/class/hwmon/hwmon6/fan2_input:2857
+
+== Temperaturas (sensors) ==
+coretemp-isa-0000
+Adapter: ISA adapter
+Package id 0:  +48.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 0:        +44.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 4:        +45.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 8:        +47.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 12:       +47.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 16:       +49.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 17:       +49.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 18:       +49.0°C  (high = +100.0°C, crit = +100.0°C)
+Core 19:       +49.0°C  (high = +100.0°C, crit = +100.0°C)
+
+acer-isa-0ace
+Adapter: ISA adapter
+fan1:        2564 RPM
+fan2:        2857 RPM
+
+ucsi_source_psy_USBC000:001-isa-0000
+Adapter: ISA adapter
+in0:           0.00 V  (min =  +0.00 V, max =  +0.00 V)
+curr1:         0.00 A  (max =  +0.00 A)
+
+acpitz-acpi-0
+Adapter: ACPI interface
+temp1:        +72.0°C  
+
+iwlwifi_1-virtual-0
+Adapter: Virtual device
+temp1:        +35.0°C  
+
+spd5118-i2c-0-50
+Adapter: SMBus I801 adapter at efa0
+temp1:        +42.2°C  (low  =  +0.0°C, high = +55.0°C)
+                       (crit low =  +0.0°C, crit = +85.0°C)
+
+nvme-pci-e100
+Adapter: PCI adapter
+Composite:    +37.9°C  (low  = -273.1°C, high = +80.8°C)
+                       (crit = +84.8°C)
+Sensor 1:     +37.9°C  (low  = -273.1°C, high = +65261.8°C)
+Sensor 2:     +40.9°C  (low  = -273.1°C, high = +65261.8°C)
+
+BAT1-acpi-0
+Adapter: ACPI interface
+in0:          16.68 V  
+curr1:         0.00 A  
+
+
+== Herramientas ==
+gcc      /usr/bin/gcc
+make     /usr/bin/make
+dkms     /usr/sbin/dkms
+mokutil  /usr/bin/mokutil
+openssl  /usr/bin/openssl
+rsync    /usr/bin/rsync
+git      /usr/bin/git
+dotnet   $HOME/.dotnet/dotnet
+python3  /usr/bin/python3

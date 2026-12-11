@@ -1,0 +1,23 @@
+== Compilación limpia ==
+vie 11 dic 2026 12:09:35 -05
+Kernel: 6.12.121+deb13-amd64
+
+make: se entra en el directorio '$HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver'
+make -C /lib/modules/6.12.121+deb13-amd64/build M=$HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver modules
+make[1]: se entra en el directorio '/usr/src/linux-headers-6.12.121+deb13-amd64'
+  CC [M]  $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/src/linuwu_sense.o
+$HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/src/linuwu_sense.c:561:28: warning: ‘quirk_acer_nitro_anv16_41’ defined but not used [-Wunused-variable]
+  561 |  static struct quirk_entry quirk_acer_nitro_anv16_41 = {
+      |                            ^~~~~~~~~~~~~~~~~~~~~~~~~
+  MODPOST $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/Module.symvers
+  CC [M]  $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/src/linuwu_sense.mod.o
+  CC [M]  $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/.module-common.o
+  LD [M]  $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/src/linuwu_sense.ko
+  BTF [M] $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/src/linuwu_sense.ko
+make[1]: se sale del directorio '/usr/src/linux-headers-6.12.121+deb13-amd64'
+make: se sale del directorio '$HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver'
+
+== modinfo ==
+filename:       $HOME/Desktop/DAMX/Div-Acer-Manager-Max_NitroAN515-58/driver/src/linuwu_sense.ko
+license:        GPL
+vermagic:       6.12.121+deb13-amd64 SMP preempt mod_unload modversions 
