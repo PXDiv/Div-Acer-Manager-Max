@@ -28,7 +28,7 @@ from typing import Dict, List, Tuple, Set, Optional
 # from KeyboardMonitor import KeyboardMonitor
 
 # Constants
-VERSION = "0.5.2"
+VERSION = "0.5.5"
 SOCKET_PATH = "/var/run/DAMX.sock"
 LOG_PATH = "/var/log/DAMX_Daemon_Log.log"
 CONFIG_PATH = "/etc/DAMX_Daemon/config.ini"
