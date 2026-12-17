@@ -15,6 +15,7 @@ import glob
 import logging
 import logging.handlers
 import socket
+import struct
 import threading
 import signal
 import configparser
@@ -22,6 +23,7 @@ import traceback
 from pathlib import Path
 from enum import Enum
 from PowerSourceDetection import PowerSourceDetector 
+import BootLogo
 from typing import Dict, List, Tuple, Set, Optional
 # from KeyboardMonitor import KeyboardMonitor
 
@@ -1187,8 +1189,9 @@ class DaemonServer:
                     command = request.get("command", "")
                     params = request.get("params", {})
 
-                    # Process command
-                    response = self.process_command(command, params)
+                    # Process command; the caller's uid lets root read a picked file with the caller's permissions
+                    uid = struct.unpack("3i", client_socket.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+                    response = self.process_command(command, params, uid)
 
                     # Send response
                     client_socket.sendall(json.dumps(response).encode('utf-8'))
@@ -1216,7 +1219,7 @@ class DaemonServer:
             except:
                 pass
 
-    def process_command(self, command: str, params: Dict) -> Dict:
+    def process_command(self, command: str, params: Dict, uid: int = 0) -> Dict:
         """Process a command from the client"""
         log.info(f"Processing command: {command} with params: {params}")
 
@@ -1452,6 +1455,17 @@ class DaemonServer:
                     } if success else None,
                     "error": "Failed to set back logo/lightbar color" if not success else None
                 }
+
+            elif command in ("get_boot_logo", "set_boot_logo", "restore_boot_logo"):
+                try:
+                    if command == "set_boot_logo":
+                        BootLogo.set_logo(str(params.get("path", "")), uid)
+                    elif command == "restore_boot_logo":
+                        BootLogo.restore_logo()
+                    return {"success": True, "data": {"custom": BootLogo.current_logo()}}
+                except (ValueError, OSError, subprocess.SubprocessError) as e:
+                    log.error(f"Boot logo: {e}")
+                    return {"success": False, "error": str(e)}
 
             elif command == "get_supported_features":
                 return {
