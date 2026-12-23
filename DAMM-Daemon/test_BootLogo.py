@@ -16,6 +16,20 @@ def jpeg(components, width=640, height=360):
             + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([components]))
 
 
+class EspDevicesTest(unittest.TestCase):
+    def test_only_internal_fat_esps(self):
+        esp = BootLogo.ESP_TYPE
+        out = "\n".join([
+            "/dev/nvme0n1   0 0 ",  # whole disk: no partition type, no filesystem
+            f"/dev/nvme0n1p1 {esp} 0 0 vfat",
+            f"/dev/nvme0n1p2 {esp} 0 0 ",  # reserved partition with the ESP type
+            "/dev/nvme0n1p3 ebd0a0a2-b9e5-4433-87c0-68b6b72699c7 0 0 ntfs",
+            f"/dev/sda1 {esp} 1 1 vfat",  # USB stick
+        ]) + "\n"
+        with mock.patch.object(BootLogo.subprocess, "run", return_value=mock.Mock(stdout=out)):
+            self.assertEqual(BootLogo.esp_devices(), ["/dev/nvme0n1p1"])
+
+
 class BootLogoTest(unittest.TestCase):
     def setUp(self):
         self.esps = [tempfile.mkdtemp(), tempfile.mkdtemp()]

@@ -71,10 +71,11 @@ def read_as_user(path: str, uid: int) -> bytes:
 
 def esp_devices() -> List[str]:
     """Internal EFI system partitions, found by partition type: Acer's Windows service looks for the volume labelled
-    "ESP", which only Acer's factory image has (clean Windows installs label it "EFI")."""
-    out = subprocess.run(["lsblk", "-nrpo", "PATH,PARTTYPE,RM,HOTPLUG"], capture_output=True, text=True, timeout=10).stdout
-    return [f[0] for f in (line.split() for line in out.splitlines())
-            if len(f) == 4 and f[1].lower() == ESP_TYPE and f[2] == "0" and f[3] == "0"]
+    "ESP", which only Acer's factory image has (clean Windows installs label it "EFI"). Partitions that carry the ESP
+    type without a FAT filesystem (seen on a Microsoft reserved partition) are skipped: the firmware cannot read them."""
+    out = subprocess.run(["lsblk", "-nrpo", "PATH,PARTTYPE,RM,HOTPLUG,FSTYPE"], capture_output=True, text=True, timeout=10).stdout
+    return [f[0] for f in (line.split(" ") for line in out.splitlines())
+            if len(f) == 5 and f[4] == "vfat" and f[1].lower() == ESP_TYPE and f[2] == "0" and f[3] == "0"]
 
 
 def mount_point(dev: str) -> str:
