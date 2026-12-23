@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using MsBox.Avalonia;
 
 namespace DivAcerManagerMax;
@@ -72,6 +73,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool _isConnected;
     private bool _isManualFanControl;
     private bool _isSettingFanSpeed;
+    private bool _isShowingProfile;
     private int _keyboardBrightness = 100;
     private Slider _keyBrightnessSlider;
     private TextBlock _keyBrightnessText;
@@ -89,6 +91,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private RadioButton _maxFanSpeedRadioButton;
     private TextBlock _modelNameText;
     private RadioButton _performanceProfileButton;
+    private DispatcherTimer _profileTimer;
     private PowerSourceDetection _powerDetection;
     private ToggleSwitch _powerToggleSwitch;
     private RadioButton _quietProfileButton;
@@ -130,6 +133,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         BindControls();
         AttachEventHandlers();
         InitializeAsync();
+
+        _profileTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _profileTimer.Tick += ProfileTimer_Tick;
+        _profileTimer.Start();
     }
 
     private void BindControls()
@@ -463,10 +470,42 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var currentProfileKey = _settings.ThermalProfile.Current.ToLower();
             if (profileConfigs.TryGetValue(currentProfileKey, out var config) && config.button?.IsEnabled == true)
             {
+                // Only shows the active profile: ProfileButton_Checked must not apply it again
+                _isShowingProfile = true;
                 config.button.IsChecked = true;
+                _isShowingProfile = false;
                 if (_thermalProfileInfoText != null)
                     _thermalProfileInfoText.Text = config.description;
             }
+        }
+    }
+
+    /// <summary>
+    ///     Follows profile changes made outside the GUI, such as the laptop's mode key.
+    ///     Reads sysfs directly, because the daemon logs every command it receives.
+    /// </summary>
+    private async void ProfileTimer_Tick(object sender, EventArgs e)
+    {
+        if (!_isConnected || _settings?.ThermalProfile == null) return;
+
+        _profileTimer.Stop();
+        try
+        {
+            var current = (await File.ReadAllTextAsync("/sys/firmware/acpi/platform_profile")).Trim();
+            // "custom": the profile handlers disagree for now, the daemon is about to fix it
+            if (current != "custom" && current != _settings.ThermalProfile.Current)
+            {
+                _settings = await _client.GetAllSettingsAsync();
+                ApplySettingsToUI();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to refresh the thermal profile: {ex.Message}");
+        }
+        finally
+        {
+            _profileTimer.Start();
         }
     }
 
@@ -759,6 +798,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (!_isConnected || sender is not RadioButton button || button.IsChecked != true) return;
 
+        var chosenByUser = !_isShowingProfile;
         var profile = button.Name switch
         {
             "LowPowerProfileButton" => "low-power",
@@ -769,11 +809,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _ => "balanced"
         };
 
-        await _client.SetThermalProfileAsync(profile);
+        if (chosenByUser) await _client.SetThermalProfileAsync(profile);
 
         if (profile == "quiet")
         {
-            await _client.SetFanSpeedAsync(0, 0);
+            if (chosenByUser) await _client.SetFanSpeedAsync(0, 0);
             _isManualFanControl = false;
             if (!AppState.DevMode)
             {
@@ -800,6 +840,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     _ => _thermalProfileInfoText.Text
                 };
         }
+
+        if (!chosenByUser) return;
 
         await Task.Delay(1000);
         await LoadSettingsAsync();
