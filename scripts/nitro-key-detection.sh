@@ -8,6 +8,24 @@ else
     NITRO_KEY=425
 fi
 
+# Some models (e.g. Nitro ANV16-42) do not send the button through the keyboard.
+# The EC reports it on a separate I2C HID device instead, for which the kernel
+# creates no key event, so it has to be read from hidraw. The hidraw number can
+# change between boots: look the device up by its HID id.
+find_nitro_hidraw() {
+    local uevent
+
+    for uevent in /sys/class/hidraw/hidraw*/device/uevent; do
+        [ -r "$uevent" ] || continue
+        if grep -qi '^HID_ID=0018:00001025:0000174B$' "$uevent"; then
+            uevent="${uevent%/device/uevent}"
+            echo "/dev/${uevent##*/}"
+            return 0
+        fi
+    done
+    return 1
+}
+
 find_target_user() {
     if [ -n "${DAMX_TARGET_USER:-}" ] && id -u "$DAMX_TARGET_USER" >/dev/null 2>&1; then
         echo "$DAMX_TARGET_USER"
@@ -27,16 +45,26 @@ find_target_user() {
     awk -F: '$3 >= 1000 && $3 < 60000 && $1 != "nobody" { print $1; exit }' /etc/passwd
 }
 
-DEVICE=$(grep -A 5 -B 5 "AT Translated Set 2 keyboard" /proc/bus/input/devices | grep -m 1 "event" | sed 's/.*event\([0-9]\+\).*/\/dev\/input\/event\1/')
+# NITRO_HID_REPORT is set by setup when the button was seen on the HID device.
+NITRO_HID_REPORT="${NITRO_HID_REPORT:-}"
 
-if [ -z "$DEVICE" ]; then
-    echo "Error: Could not find keyboard device."
-    exit 1
-fi
+if [ -n "$NITRO_HID_REPORT" ]; then
+    if ! DEVICE=$(find_nitro_hidraw); then
+        echo "Error: Could not find the Nitro button HID device (1025:174B)."
+        exit 1
+    fi
+else
+    DEVICE=$(grep -A 5 -B 5 "AT Translated Set 2 keyboard" /proc/bus/input/devices | grep -m 1 "event" | sed 's/.*event\([0-9]\+\).*/\/dev\/input\/event\1/')
 
-if ! command -v evtest >/dev/null 2>&1; then
-    echo "Error: evtest is required for Nitro key detection. Re-run setup or install evtest."
-    exit 1
+    if [ -z "$DEVICE" ]; then
+        echo "Error: Could not find keyboard device."
+        exit 1
+    fi
+
+    if ! command -v evtest >/dev/null 2>&1; then
+        echo "Error: evtest is required for Nitro key detection. Re-run setup or install evtest."
+        exit 1
+    fi
 fi
 
 TARGET_USER=$(find_target_user)
@@ -100,10 +128,33 @@ export XAUTHORITY
 export XDG_RUNTIME_DIR="/run/user/$USER_ID"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_ID/bus"
 
-echo "Monitoring Nitro/PredatorSense button (code $NITRO_KEY) on $DEVICE for user $TARGET_USER..."
+echo "Monitoring Nitro/PredatorSense button (${NITRO_HID_REPORT:+HID report }${NITRO_HID_REPORT:-code $NITRO_KEY}) on $DEVICE for user $TARGET_USER..."
 echo "Using DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY XAUTHORITY=$XAUTHORITY"
 
-evtest "$DEVICE" | grep --line-buffered "code $NITRO_KEY.*value 1" | while read -r _line; do
+# Print one line per button press.
+watch_button() {
+    if [ -z "$NITRO_HID_REPORT" ]; then
+        evtest "$DEVICE" | grep --line-buffered "code $NITRO_KEY.*value 1"
+        return
+    fi
+
+    # Each read() on a hidraw device returns exactly one report. Keep the device
+    # open between reads so that no press is lost.
+    local report
+    exec 3< "$DEVICE"
+    while true; do
+        report=$(dd bs=64 count=1 <&3 2>/dev/null | od -An -v -tx1 | tr -d ' \n')
+        if [ -z "$report" ]; then
+            echo "Error: lost the Nitro button HID device." >&2
+            return 1
+        fi
+        if [ "$report" = "$NITRO_HID_REPORT" ]; then
+            echo "pressed"
+        fi
+    done
+}
+
+watch_button | while read -r _line; do
     if ! pgrep -f "/opt/damx/gui/DivAcerManagerMax" > /dev/null; then
         sudo -u "$TARGET_USER" \
             DISPLAY="$DISPLAY" \

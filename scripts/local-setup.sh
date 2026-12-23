@@ -663,6 +663,62 @@ EOL
   return 0
 }
 
+# Some models (e.g. Nitro ANV16-42) do not send the button through the keyboard.
+# The EC reports it on a separate I2C HID device instead, for which the kernel
+# creates no key event, so it has to be read from hidraw. The hidraw number can
+# change between boots: look the device up by its HID id.
+find_nitro_hidraw() {
+  local uevent
+
+  for uevent in /sys/class/hidraw/hidraw*/device/uevent; do
+    [ -r "$uevent" ] || continue
+    if grep -qi '^HID_ID=0018:00001025:0000174B$' "$uevent"; then
+      uevent="${uevent%/device/uevent}"
+      echo "/dev/${uevent##*/}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Wait up to 30 seconds for the button, on the keyboard ($1) and on the Acer HID
+# device ($2); either may be empty. Sets CAPTURED_CODE or CAPTURED_REPORT.
+capture_nitro_button() {
+  local keyboard=$1 hid=$2 tmp _
+  local pids=()
+
+  CAPTURED_CODE=""
+  CAPTURED_REPORT=""
+  tmp=$(mktemp -d) || return 1
+  touch "$tmp/keyboard" "$tmp/hid"
+
+  if [ -n "$keyboard" ]; then
+    timeout 30 stdbuf -oL evtest "$keyboard" > "$tmp/keyboard" 2>/dev/null &
+    pids+=($!)
+  fi
+  if [ -n "$hid" ]; then
+    timeout 30 cat "$hid" > "$tmp/hid" 2>/dev/null &
+    pids+=($!)
+  fi
+
+  for _ in $(seq 1 150); do
+    # 04 81 ff is the only report known to be the button (one per press, no
+    # release report). Ignore anything else the EC may send on this device.
+    if od -An -v -tx1 "$tmp/hid" | tr -d ' \n' | grep -q "0481ff"; then
+      CAPTURED_REPORT="0481ff"
+      break
+    fi
+    # Skip Enter (28), which many people press after answering "y" above.
+    CAPTURED_CODE=$(grep "type 1 (EV_KEY).*value 1" "$tmp/keyboard" | grep -v -m 1 "code 28 " | sed -n 's/.*code \([0-9]*\).*/\1/p')
+    [ -n "$CAPTURED_CODE" ] && break
+    sleep 0.2
+  done
+
+  kill "${pids[@]}" 2>/dev/null
+  wait "${pids[@]}" 2>/dev/null
+  rm -rf "$tmp"
+}
+
 configure_nitro_button() {
   echo -e "${YELLOW}Configuring Nitro/PredatorSense Button Hardware Code...${NC}"
 
@@ -701,23 +757,31 @@ configure_nitro_button() {
 
   DEVICE=$(grep -A 5 -B 5 "AT Translated Set 2 keyboard" /proc/bus/input/devices | grep -m 1 "event" | sed 's/.*event\([0-9]\+\).*/\/dev\/input\/event\1/')
   
+  HID_DEVICE=$(find_nitro_hidraw)
+
   mkdir -p /etc/damx
 
-  if [ -z "$DEVICE" ]; then
+  if [ -z "$DEVICE" ] && [ -z "$HID_DEVICE" ]; then
     echo -e "${RED}Error: Keyboard hardware not found! Using default Nitro code (425).${NC}"
     echo "NITRO_KEY=425" > /etc/damx/nitro_key.conf
     return 1
   fi
 
-  echo -e "${GREEN}Keyboard detected at: $DEVICE${NC}"
+  [ -n "$DEVICE" ] && echo -e "${GREEN}Keyboard detected at: $DEVICE${NC}"
+  [ -n "$HID_DEVICE" ] && echo -e "${GREEN}Acer button HID device detected at: $HID_DEVICE${NC}"
   echo -e "${YELLOW}>>> PLEASE PRESS YOUR NITRO / PREDATORSENSE BUTTON NOW (Waiting 30 seconds)... <<<${NC}"
 
   # On both Nitro and Predator EC keyboards the button arrives as scancode
   # 0xf5, which the kernel maps to keycode 425 unless an hwdb quirk remaps
   # it (some models get prog1/148). Capturing beats hardcoding either one.
-  CAPTURED_CODE=$(timeout 30 evtest "$DEVICE" | grep -m 1 "type 1 (EV_KEY).*value 1" | sed -n 's/.*code \([0-9]*\).*/\1/p')
+  # Models with the extra Acer HID device may report it there instead, so
+  # listen to both and keep whichever answers first.
+  capture_nitro_button "$DEVICE" "$HID_DEVICE"
 
-  if [ -n "$CAPTURED_CODE" ]; then
+  if [ -n "$CAPTURED_REPORT" ]; then
+    echo -e "${GREEN}Success! Button captured on $HID_DEVICE (HID report ${CAPTURED_REPORT})${NC}"
+    echo "NITRO_HID_REPORT=$CAPTURED_REPORT" > /etc/damx/nitro_key.conf
+  elif [ -n "$CAPTURED_CODE" ]; then
     echo -e "${GREEN}Success! Button code captured: ${CAPTURED_CODE}${NC}"
     echo "NITRO_KEY=$CAPTURED_CODE" > /etc/damx/nitro_key.conf
   else
