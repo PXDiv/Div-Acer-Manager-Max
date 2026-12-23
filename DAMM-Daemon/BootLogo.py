@@ -14,6 +14,7 @@ from typing import List, Optional, Tuple
 
 ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 NAMES = ("AcerLogo.gif", "AcerLogo.jpg")
+HIDDEN_DIR = "/var/lib/damx/bootlogo"  # keeps the custom logo while it is switched off
 MAX_BYTES = 35_000_000  # NitroSense's limit
 KEEP_FREE = 16 * 1024 * 1024  # room for kernel and bootloader updates
 WRONG_FORMAT = "Only JPEG or GIF images under 35 MB with less than 32-bit color are supported"
@@ -148,15 +149,72 @@ def set_logo(path: str, uid: int) -> None:
     # NitroSense refuses images over 40 % of the display resolution
     if panel and (width > panel[0] * 0.4 or height > panel[1] * 0.4):
         raise ValueError(f"The image is {width}x{height}; the limit is {int(panel[0] * 0.4)}x{int(panel[1] * 0.4)}")
+    write_all(kind, data)
+    forget_hidden()
+
+
+def write_all(kind: Optional[str], data: bytes) -> None:
     errors = each_esp(lambda esp: write_logo(esp, kind, data))
     if errors:
         raise ValueError("; ".join(errors))
 
 
 def restore_logo() -> None:
-    errors = each_esp(lambda esp: write_logo(esp, None, b""))
-    if errors:
-        raise ValueError("; ".join(errors))
+    write_all(None, b"")
+    forget_hidden()
+
+
+def hidden_logo() -> str:
+    """'gif' or 'jpg' when a custom logo is switched off, else ''."""
+    for name in NAMES:
+        if os.path.exists(os.path.join(HIDDEN_DIR, name)):
+            return name[-3:]
+    return ""
+
+
+def forget_hidden() -> None:
+    for name in NAMES:
+        if os.path.exists(os.path.join(HIDDEN_DIR, name)):
+            os.remove(os.path.join(HIDDEN_DIR, name))
+
+
+def hide_logo() -> None:
+    """Switches back to Acer's logo but keeps the custom one for show_logo()."""
+    found = {}
+
+    def read(esp):
+        for name in NAMES:
+            path = os.path.join(esp, "EFI", "OEM", name)
+            if not found and os.path.exists(path):
+                with open(path, "rb") as f:
+                    found[name] = f.read()
+
+    each_esp(read)
+    if not found:
+        return
+    name, data = found.popitem()
+    os.makedirs(HIDDEN_DIR, exist_ok=True)
+    forget_hidden()
+    new = os.path.join(HIDDEN_DIR, "AcerLogo.new")
+    with open(new, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(new, os.path.join(HIDDEN_DIR, name))
+    write_all(None, b"")
+
+
+def show_logo() -> None:
+    """Puts the logo that hide_logo() kept back on."""
+    if current_logo():
+        return
+    kind = hidden_logo()
+    if not kind:
+        raise ValueError("Choose an image first")
+    with open(os.path.join(HIDDEN_DIR, f"AcerLogo.{kind}"), "rb") as f:
+        data = f.read()
+    write_all(kind, data)
+    forget_hidden()
 
 
 def current_logo() -> str:

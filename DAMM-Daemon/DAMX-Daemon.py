@@ -35,6 +35,13 @@ CONFIG_PATH = "/etc/DAMX_Daemon/config.ini"
 PID_FILE = "/var/run/DAMX-Daemon.pid"
 MODPROBE_CONFIG_PATH = "/etc/modprobe.d/linuwu-sense.conf"
 
+# Features that linuwu_sense exposes but that do nothing on a model, by DMI product name.
+# Nitro ANV16-42: the firmware never reports either setting, LCD override has no effect, and a
+# custom boot logo shows whatever the boot animation setting is.
+INEFFECTIVE_FEATURES = {
+    "Nitro ANV16-42": {"lcd_override", "boot_animation_sound"},
+}
+
 # Acer ENEK5130 HID RGB controller used by newer Nitro/Predator models where
 # linuwu_sense exposes RGB sysfs files but color writes do not affect hardware.
 ENEK5130_HID_ID = "HID_ID=0018:00000CF2:00005130"
@@ -502,6 +509,12 @@ class DAMXManager:
                 file_path = os.path.join(self.base_path, file_name)
                 if os.path.exists(file_path):
                     available.add(feature_name)
+
+            ineffective = INEFFECTIVE_FEATURES.get(self._read_file("/sys/class/dmi/id/product_name"), set())
+            if "boot_animation_sound" in available & ineffective:
+                # Without a firmware setting, switch the custom logo itself on and off
+                available.add("boot_logo_switch")
+            available -= ineffective
 
         # Check keyboard features
         if self.has_four_zone_kb:
@@ -1456,13 +1469,18 @@ class DaemonServer:
                     "error": "Failed to set back logo/lightbar color" if not success else None
                 }
 
-            elif command in ("get_boot_logo", "set_boot_logo", "restore_boot_logo"):
+            elif command in ("get_boot_logo", "set_boot_logo", "restore_boot_logo", "show_boot_logo", "hide_boot_logo"):
                 try:
                     if command == "set_boot_logo":
                         BootLogo.set_logo(str(params.get("path", "")), uid)
                     elif command == "restore_boot_logo":
                         BootLogo.restore_logo()
-                    return {"success": True, "data": {"custom": BootLogo.current_logo()}}
+                    elif command == "show_boot_logo":
+                        BootLogo.show_logo()
+                    elif command == "hide_boot_logo":
+                        BootLogo.hide_logo()
+                    return {"success": True, "data": {"custom": BootLogo.current_logo(),
+                                                      "hidden": BootLogo.hidden_logo()}}
                 except (ValueError, OSError, subprocess.SubprocessError) as e:
                     log.error(f"Boot logo: {e}")
                     return {"success": False, "error": str(e)}
