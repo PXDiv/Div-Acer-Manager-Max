@@ -24,6 +24,7 @@ from pathlib import Path
 from enum import Enum
 from PowerSourceDetection import PowerSourceDetector 
 import BootLogo
+import ProfileRestore
 from typing import Dict, List, Tuple, Set, Optional
 # from KeyboardMonitor import KeyboardMonitor
 
@@ -1736,6 +1737,7 @@ class DAMXDaemon:
             self.running = True
             self.server = DaemonServer(self.manager)
             self.power_monitor.start_monitoring()
+            ProfileRestore.schedule(self.manager, self.power_monitor._is_ac_connected)
             self.server.start()
             # Start keyboard monitoring
             
