@@ -16,6 +16,20 @@ def jpeg(components, width=640, height=360):
             + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([components]))
 
 
+class EspDevicesTest(unittest.TestCase):
+    def test_only_internal_fat_esps(self):
+        esp = BootLogo.ESP_TYPE
+        out = "\n".join([
+            "/dev/nvme0n1   0 0 ",  # whole disk: no partition type, no filesystem
+            f"/dev/nvme0n1p1 {esp} 0 0 vfat",
+            f"/dev/nvme0n1p2 {esp} 0 0 ",  # reserved partition with the ESP type
+            "/dev/nvme0n1p3 ebd0a0a2-b9e5-4433-87c0-68b6b72699c7 0 0 ntfs",
+            f"/dev/sda1 {esp} 1 1 vfat",  # USB stick
+        ]) + "\n"
+        with mock.patch.object(BootLogo.subprocess, "run", return_value=mock.Mock(stdout=out)):
+            self.assertEqual(BootLogo.esp_devices(), ["/dev/nvme0n1p1"])
+
+
 class BootLogoTest(unittest.TestCase):
     def setUp(self):
         self.esps = [tempfile.mkdtemp(), tempfile.mkdtemp()]
@@ -23,6 +37,7 @@ class BootLogoTest(unittest.TestCase):
             mock.patch.object(BootLogo, "esp_devices", return_value=["/dev/a", "/dev/b"]),
             mock.patch.object(BootLogo, "mount_point", side_effect=lambda dev: self.esps[dev == "/dev/b"]),
             mock.patch.object(BootLogo, "panel_size", return_value=(1920, 1200)),
+            mock.patch.object(BootLogo, "HIDDEN_DIR", os.path.join(tempfile.mkdtemp(), "bootlogo")),
         ]
         for p in patches:
             p.start()
@@ -70,6 +85,26 @@ class BootLogoTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not enough free space"):
                 self.set(jpeg(3), "logo.jpg")
         self.assertEqual(self.files(self.esps[0]), ["AcerLogo.gif"])
+
+    def test_hide_and_show(self):
+        with self.assertRaisesRegex(ValueError, "Choose an image first"):
+            BootLogo.show_logo()
+        self.set(GIF)
+        BootLogo.hide_logo()
+        BootLogo.hide_logo()  # already hidden: must not lose the image
+        self.assertEqual((BootLogo.current_logo(), BootLogo.hidden_logo()), ("", "gif"))
+        BootLogo.show_logo()
+        self.assertEqual((BootLogo.current_logo(), BootLogo.hidden_logo()), ("gif", ""))
+        for esp in self.esps:
+            with open(os.path.join(esp, "EFI", "OEM", "AcerLogo.gif"), "rb") as f:
+                self.assertEqual(f.read(), GIF)
+
+    def test_new_or_default_logo_forgets_the_hidden_one(self):
+        for action in (lambda: self.set(jpeg(3), "logo.jpg"), BootLogo.restore_logo):
+            self.set(GIF)
+            BootLogo.hide_logo()
+            action()
+            self.assertEqual(BootLogo.hidden_logo(), "")
 
     def test_no_esp(self):
         with mock.patch.object(BootLogo, "esp_devices", return_value=[]):

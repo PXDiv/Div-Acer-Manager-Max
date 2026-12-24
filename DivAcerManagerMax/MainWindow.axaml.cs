@@ -326,7 +326,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (systemSettingsTab != null)
         {
             var hasSystemSettings = _client.IsFeatureAvailable("lcd_override") ||
-                                    _client.IsFeatureAvailable("boot_animation_sound");
+                                    _client.IsFeatureAvailable("boot_animation_sound") || HasBootLogoSwitch;
 
             var backlightControls = nameScope.Find<Border>("BacklightTimeoutControls");
             var lcdControls = nameScope.Find<Border>("LcdOverrideControls");
@@ -339,7 +339,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 lcdControls.IsVisible = _client.IsFeatureAvailable("lcd_override") || AppState.DevMode;
 
             if (bootSoundControls != null)
-                bootSoundControls.IsVisible = _client.IsFeatureAvailable("boot_animation_sound") || AppState.DevMode;
+                bootSoundControls.IsVisible = _client.IsFeatureAvailable("boot_animation_sound") ||
+                                              HasBootLogoSwitch || AppState.DevMode;
+
+            if (HasBootLogoSwitch)
+            {
+                SetText(nameScope.Find<TextBlock>("BootSoundTitleText"), "Boot Logo");
+                SetText(nameScope.Find<TextBlock>("BootSoundDescriptionText"),
+                    "Show your own logo at power-on, or Acer's when unchecked");
+                SetText(nameScope.Find<TextBlock>("BootLogoSubtitleText"), "Image");
+                SetText(nameScope.Find<TextBlock>("BootLogoDescriptionText"),
+                    "JPEG or GIF, under 35 MB, at most 40% of the screen resolution.");
+                if (_bootAnimAndSoundCheckBox != null) _bootAnimAndSoundCheckBox.Content = "Show custom boot logo";
+            }
         }
     }
 
@@ -401,7 +413,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             _settings = await _client.GetAllSettingsAsync() ?? new DAMXSettings();
             ApplySettingsToUI();
-            if (_client.IsFeatureAvailable("boot_animation_sound")) await RunBootLogoAsync("get_boot_logo");
+            if (_client.IsFeatureAvailable("boot_animation_sound") || HasBootLogoSwitch) await RunBootLogoAsync("get_boot_logo");
         }
         catch (Exception ex)
         {
@@ -483,7 +495,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         SetEnabled(_stopCalibrationButton, isCalibrating);
         SetText(_calibrationStatusTextBlock, isCalibrating ? "Status: Calibrating" : "Status: Not calibrating");
 
-        SetCheckBox(_bootAnimAndSoundCheckBox, IsEnabledSetting(_settings.BootAnimationSound));
+        if (!HasBootLogoSwitch)
+            SetCheckBox(_bootAnimAndSoundCheckBox, IsEnabledSetting(_settings.BootAnimationSound));
         SetCheckBox(_lcdOverrideCheckBox, IsEnabledSetting(_settings.LcdOverride));
 
         if (_usbChargingComboBox != null)
@@ -1065,20 +1078,36 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void BootSoundCheckBox_Click(object sender, RoutedEventArgs e)
     {
-        if (_isConnected && sender is CheckBox checkBox)
-            await _client.SetBootAnimationSoundAsync(checkBox.IsChecked ?? false);
+        if (!_isConnected || sender is not CheckBox checkBox) return;
+        var enabled = checkBox.IsChecked ?? false;
+        if (HasBootLogoSwitch)
+            await RunBootLogoAsync(enabled ? "show_boot_logo" : "hide_boot_logo");
+        else
+            await _client.SetBootAnimationSoundAsync(enabled);
     }
+
+    /// <summary>
+    ///     On models without a working boot animation setting, that check box switches the custom logo on and off.
+    /// </summary>
+    private bool HasBootLogoSwitch => _client.IsFeatureAvailable("boot_logo_switch");
 
     private async Task RunBootLogoAsync(string command, string path = null)
     {
         var status = this.FindControl<TextBlock>("BootLogoStatusText");
         try
         {
-            var custom = await _client.BootLogoAsync(command, path);
+            var (custom, hidden) = await _client.BootLogoAsync(command, path);
             if (status != null)
-                status.Text = custom == "" ? "Current logo: Acer default" : $"Current logo: custom ({custom.ToUpperInvariant()})";
+                status.Text = custom != "" ? $"Current logo: custom ({custom.ToUpperInvariant()})"
+                    : hidden != "" ? $"Current logo: Acer default (your {hidden.ToUpperInvariant()} is kept)"
+                    : "Current logo: Acer default";
+            if (HasBootLogoSwitch && _bootAnimAndSoundCheckBox != null)
+            {
+                _bootAnimAndSoundCheckBox.IsChecked = custom != "";
+                _bootAnimAndSoundCheckBox.IsEnabled = custom != "" || hidden != "";
+            }
             if (command != "get_boot_logo")
-                await ShowMessageBox("Boot Logo", "Done. The new logo shows from the next boot.");
+                await ShowMessageBox("Boot Logo", "Done. The change shows from the next boot.");
         }
         catch (Exception ex)
         {
@@ -1089,6 +1118,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
 
             await ShowMessageBox("Boot Logo", $"The boot logo was not changed: {ex.Message}");
+            if (_isConnected) await RunBootLogoAsync("get_boot_logo");
         }
     }
 

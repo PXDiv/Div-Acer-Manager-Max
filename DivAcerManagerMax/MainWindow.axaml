@@ -581,15 +581,17 @@
                             <!-- Boot Sound and Animation -->
                             <Border Classes="Card" x:Name="BootSoundControls">
                                 <StackPanel>
-                                    <TextBlock Text="Boot Sound and Animation" Classes="SubHeader" />
-                                    <TextBlock Text="Enable or disable custom boot animation and sound" Opacity="0.7"
+                                    <TextBlock x:Name="BootSoundTitleText" Text="Boot Sound and Animation" Classes="SubHeader" />
+                                    <TextBlock x:Name="BootSoundDescriptionText"
+                                               Text="Enable or disable custom boot animation and sound" Opacity="0.7"
                                                Margin="0 0 0 10" />
 
                                     <CheckBox x:Name="BootAnimAndSoundCheckBox"
                                               Content="Enable boot animation and sound" IsChecked="False" Margin="0 10" />
 
-                                    <TextBlock Text="Boot Logo" FontWeight="SemiBold" Margin="0 10 0 0" />
-                                    <TextBlock Text="The logo shown at power-on while the boot animation is on. JPEG or GIF, under 35 MB, at most 40% of the screen resolution."
+                                    <TextBlock x:Name="BootLogoSubtitleText" Text="Boot Logo" FontWeight="SemiBold" Margin="0 10 0 0" />
+                                    <TextBlock x:Name="BootLogoDescriptionText"
+                                               Text="The logo shown at power-on while the boot animation is on. JPEG or GIF, under 35 MB, at most 40% of the screen resolution."
                                                Opacity="0.7" TextWrapping="Wrap" Margin="0 5" />
                                     <TextBlock x:Name="BootLogoStatusText" Text="Current logo: unknown" Margin="0 5" />
                                     <StackPanel Orientation="Horizontal" Spacing="10" Margin="0 5">
