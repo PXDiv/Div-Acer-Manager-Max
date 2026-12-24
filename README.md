@@ -108,6 +108,10 @@ captures the code from an actual press rather than assuming one.
 
 Confirmed so far: Nitro ANV16S-41, Predator PHN16S-71 (both `425`).
 
+On the Nitro ANV16-42 the button is not a keyboard key at all: the EC reports it
+on a separate I2C HID device (`1025:174B`) as `04 81 ff`. Setup listens to that
+device too, so press the button when asked, as on any other model.
+
 **Note for keyd/kmonad users:** key remappers grab the keyboard exclusively,
 so the detection service never sees the button. Bind the key in the
 remapper's config instead (after keyd it typically surfaces as `f16` /
