@@ -586,7 +586,7 @@ install_daemon() {
   cat > ${SYSTEMD_DIR}/${DAEMON_SERVICE_NAME} << EOL
 [Unit]
 Description=DAMX Daemon for Acer laptops
-After=network.target
+After=network.target power-profiles-daemon.service
 
 [Service]
 Type=simple
